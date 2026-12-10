@@ -84,18 +84,9 @@ create policy "products_select_authenticated"
   to authenticated
   using (true);
 
+-- Mutations: service role only (no open authenticated write policies).
 drop policy if exists "products_insert_authenticated" on public.products;
-create policy "products_insert_authenticated"
-  on public.products for insert
-  to authenticated
-  with check (true);
-
 drop policy if exists "products_update_authenticated" on public.products;
-create policy "products_update_authenticated"
-  on public.products for update
-  to authenticated
-  using (true)
-  with check (true);
 
 insert into public.products (
   id, sku, name, style, specs, weight_g, material, min_price, notes, image_url,

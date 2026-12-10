@@ -8,6 +8,7 @@ import {
   saveMabangHeaders,
   type HeaderSource,
 } from "@/lib/mabang";
+import { assertSafePublicHttpUrl } from "@/lib/safe-fetch";
 import {
   applyCategoryDefaults,
   scrapeSupplierUrl,
@@ -51,7 +52,7 @@ export async function scrapeSupplyAction(input: {
         image_url: "",
         cost_rmb: Number(input.cost_rmb) || 0,
         category,
-        source_url: input.url.trim(),
+        source_url: await assertSafePublicHttpUrl(input.url),
       };
     }
 

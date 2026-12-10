@@ -42,16 +42,6 @@ create trigger supply_skus_set_updated_at
 alter table public.supply_settings enable row level security;
 alter table public.supply_skus enable row level security;
 
+-- Server uses service_role (bypasses RLS). No open authenticated policies.
 drop policy if exists "supply_settings_auth" on public.supply_settings;
-create policy "supply_settings_auth"
-  on public.supply_settings for all
-  to authenticated
-  using (true)
-  with check (true);
-
 drop policy if exists "supply_skus_auth" on public.supply_skus;
-create policy "supply_skus_auth"
-  on public.supply_skus for all
-  to authenticated
-  using (true)
-  with check (true);

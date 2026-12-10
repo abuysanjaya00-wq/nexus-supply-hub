@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { HubProduct } from "@/lib/hub/types";
+import { safeFetchPublicUrl } from "@/lib/safe-fetch";
 
 const PAPER = rgb(0.98, 0.97, 0.95);
 const INK = rgb(0.12, 0.14, 0.16);
@@ -9,7 +10,10 @@ const MUTED = rgb(0.4, 0.42, 0.45);
 async function embedImage(pdf: PDFDocument, url: string) {
   if (!url || !url.startsWith("http")) return null;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const response = await safeFetchPublicUrl(url, {
+      signal: AbortSignal.timeout(8000),
+      maxRedirects: 2,
+    });
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes[0] === 0x89 && bytes[1] === 0x50) return pdf.embedPng(bytes);

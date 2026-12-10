@@ -3,6 +3,10 @@ import {
   inferCategory,
   type SupplyCategory,
 } from "@/lib/supply-shared";
+import {
+  assertSafePublicHttpUrl,
+  safeFetchPublicUrl,
+} from "@/lib/safe-fetch";
 
 export type ScrapedSource = {
   name_cn: string;
@@ -42,21 +46,7 @@ function metaContent(html: string, key: string) {
   return "";
 }
 
-function isPrivateHost(hostname: string) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    host === "localhost" ||
-    host.endsWith(".local") ||
-    host === "0.0.0.0" ||
-    host === "::1"
-  ) {
-    return true;
-  }
-  return /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(
-    host,
-  );
-}
-
+/** @deprecated use assertSafePublicHttpUrl — kept for callers expecting sync throw on bad protocol/host string */
 export function assertPublicSupplierUrl(raw: string) {
   let url: URL;
   try {
@@ -67,7 +57,16 @@ export function assertPublicSupplierUrl(raw: string) {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("只支持 http 或 https 链接");
   }
-  if (isPrivateHost(url.hostname)) {
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(
+      host,
+    )
+  ) {
     throw new Error("不允许抓取内网或本机地址");
   }
   return url.toString();
@@ -77,19 +76,19 @@ export async function scrapeSupplierUrl(
   rawUrl: string,
   categoryHint: SupplyCategory | "auto" = "auto",
 ): Promise<ScrapedSource> {
-  const source_url = assertPublicSupplierUrl(rawUrl);
-  const response = await fetch(source_url, {
-    redirect: "follow",
+  const source_url = await assertSafePublicHttpUrl(rawUrl);
+  const response = await safeFetchPublicUrl(source_url, {
     headers: {
       "User-Agent":
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
       Accept: "text/html,application/xhtml+xml",
     },
-    signal: AbortSignal.timeout(12000),
   });
 
   if (!response.ok) {
-    throw new Error(`链接无法打开（HTTP ${response.status}），可改为手工填写标题和价格`);
+    throw new Error(
+      `链接无法打开（HTTP ${response.status}），可改为手工填写标题和价格`,
+    );
   }
 
   const html = await response.text();
@@ -97,10 +96,17 @@ export async function scrapeSupplierUrl(
     metaContent(html, "og:title") ||
     decodeHtml(html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "") ||
     metaContent(html, "keywords");
-  const image_url =
+  let image_url =
     metaContent(html, "og:image") ||
     metaContent(html, "twitter:image") ||
     "";
+  if (image_url) {
+    try {
+      image_url = await assertSafePublicHttpUrl(image_url);
+    } catch {
+      image_url = "";
+    }
+  }
 
   const priceMatch =
     html.match(/[¥￥]\s*([0-9]+(?:\.[0-9]{1,2})?)/) ||
@@ -114,11 +120,15 @@ export async function scrapeSupplierUrl(
     .slice(0, 120);
 
   if (!name_cn) {
-    throw new Error("没有解析到中文标题。1688 可能拦截了抓取，请手工补标题后再保存");
+    throw new Error(
+      "没有解析到中文标题。1688 可能拦截了抓取，请手工补标题后再保存",
+    );
   }
 
   const category =
-    categoryHint === "auto" ? inferCategory(`${name_cn} ${source_url}`) : categoryHint;
+    categoryHint === "auto"
+      ? inferCategory(`${name_cn} ${source_url}`)
+      : categoryHint;
 
   return {
     name_cn,
