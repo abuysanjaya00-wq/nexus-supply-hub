@@ -10,6 +10,22 @@ export const HUB_SERVER_SNAPSHOT: HubState = createSeedState();
 
 let memoryCache: HubState | null = null;
 
+/** Backfill fields added after v1 seeds so old localStorage still loads. */
+export function normalizeHubState(state: HubState): HubState {
+  return {
+    ...state,
+    evidences: Array.isArray(state.evidences) ? state.evidences : [],
+    products: (state.products ?? []).map((p) => ({
+      ...p,
+      image_ai_generated: Boolean(p.image_ai_generated),
+    })),
+    costs: (state.costs ?? []).map((c) => ({
+      ...c,
+      purchase_cost_history: c.purchase_cost_history ?? [],
+    })),
+  };
+}
+
 export function loadHubStateFromLocalStorage(): HubState | null {
   if (typeof window === "undefined") return null;
   try {
@@ -17,7 +33,7 @@ export function loadHubStateFromLocalStorage(): HubState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as HubState;
     if (parsed?.version !== 1) return null;
-    return parsed;
+    return normalizeHubState(parsed);
   } catch {
     return null;
   }
@@ -38,7 +54,7 @@ export function getOrSeedHubState(): HubState {
     memoryCache = fromDisk;
     return memoryCache;
   }
-  memoryCache = createSeedState();
+  memoryCache = normalizeHubState(createSeedState());
   if (typeof window !== "undefined") {
     window.localStorage.setItem(
       HUB_LOCAL_STORAGE_KEY,

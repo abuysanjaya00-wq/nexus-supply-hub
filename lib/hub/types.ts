@@ -57,7 +57,8 @@ export type AuditAction =
   | "import"
   | "push"
   | "status_change"
-  | "consent_change";
+  | "consent_change"
+  | "delete";
 
 export type Supplier = {
   id: string;
@@ -90,6 +91,8 @@ export type HubProduct = {
   /** Internal only — never expose in partner catalog */
   purchase_link_internal: string;
   image_url: string;
+  /** AI-generated imagery must be labeled in UI */
+  image_ai_generated?: boolean;
   materials: string;
   customization: string;
   packaging: string;
@@ -111,6 +114,12 @@ export type CostBreakdown = {
   china_supply_margin_pct: number | null;
   target_retail_usd: number | null;
   currency_note: string;
+  /** Prior purchase quotes retained when value changes */
+  purchase_cost_history?: Array<{
+    value_cny: number;
+    at: string;
+    source: string;
+  }>;
   updated_at: string;
 };
 
@@ -241,6 +250,23 @@ export type AuditLog = {
   detail: string;
 };
 
+export type EvidenceEntityType = "product" | "supplier" | "inquiry" | "quote";
+export type EvidenceStatus = "待审" | "已通过" | "已驳回";
+
+/** Field-bound compliance evidence (local; not external storage). */
+export type EvidenceRecord = {
+  id: string;
+  entity_type: EvidenceEntityType;
+  entity_id: string;
+  field: string;
+  note: string;
+  status: EvidenceStatus;
+  expires_at: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+};
+
 export type HubSettings = {
   brand: string;
   operator_name: string;
@@ -263,5 +289,6 @@ export type HubState = {
   ads: AdAsset[];
   leads: Lead[];
   searches: SearchBookmark[];
+  evidences: EvidenceRecord[];
   audit: AuditLog[];
 };

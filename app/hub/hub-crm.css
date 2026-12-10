@@ -17,19 +17,39 @@
   padding: 1rem 1.05rem;
 }
 .hub-album-media {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 7.5rem;
   margin: -1rem -1.05rem 0.9rem;
   border-radius: 1rem 1rem 0 0;
+  overflow: hidden;
   background:
     linear-gradient(135deg, rgba(15,107,92,0.16), rgba(20,32,28,0.06));
+}
+.hub-album-img {
+  width: 100%;
+  height: 7.5rem;
+  object-fit: cover;
+  display: block;
 }
 .hub-album-placeholder {
   color: var(--hub-accent-deep);
   font-family: var(--font-display), Georgia, serif;
   font-size: 1.15rem;
   font-weight: 600;
+}
+.hub-album-ai-tag {
+  position: absolute;
+  right: 0.65rem;
+  bottom: 0.55rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  background: rgba(20, 32, 28, 0.82);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 .hub-dl {
   display: grid;

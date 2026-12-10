@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import {
   approvePartnerCatalogAction,
   createProductAction,
+  deleteProductAction,
   updateProductStatusAction,
 } from "@/app/actions/hubActions";
 import type {
@@ -17,6 +18,7 @@ import {
   PRODUCT_LIFECYCLE_STATUSES,
   statusTone,
 } from "../ui";
+import ProductImageForm from "./product-image-form";
 
 export default function ProductWorkbench({
   products,
@@ -29,10 +31,26 @@ export default function ProductWorkbench({
   const [nameEn, setNameEn] = useState("");
   const [category, setCategory] = useState<ProductCategoryTag>("Wedding");
   const [craftNotes, setCraftNotes] = useState("");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ProductLifecycleStatus | "全部">(
+    "全部",
+  );
 
   function flash(text: string) {
     setMessage(text);
   }
+
+  const filtered = products.filter((p) => {
+    const q = query.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      p.name_cn.toLowerCase().includes(q) ||
+      p.name_en.toLowerCase().includes(q) ||
+      p.sku.toLowerCase().includes(q) ||
+      p.id.toLowerCase().includes(q);
+    const matchS = statusFilter === "全部" || p.status === statusFilter;
+    return matchQ && matchS;
+  });
 
   return (
     <div className="hub-stack">
@@ -115,6 +133,34 @@ export default function ProductWorkbench({
 
       <section className="hub-block">
         <h2 className="hub-block-title">产品核实工作台</h2>
+        <div className="hub-grid-2" style={{ marginBottom: "0.75rem" }}>
+          <label className="hub-field">
+            <span>搜索</span>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="名称 / SKU / ID"
+            />
+          </label>
+          <label className="hub-field">
+            <span>状态筛选</span>
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(
+                  e.target.value as ProductLifecycleStatus | "全部",
+                )
+              }
+            >
+              <option value="全部">全部</option>
+              {PRODUCT_LIFECYCLE_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="hub-table-wrap">
           <table className="hub-table">
             <thead>
@@ -124,10 +170,11 @@ export default function ProductWorkbench({
                 <th>生命周期</th>
                 <th>合作目录</th>
                 <th>核实时间</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {products.map((p) => {
+              {filtered.map((p) => {
                 const canApproveCatalog = ["已核价", "已自测", "可上架"].includes(
                   p.status,
                 );
@@ -136,7 +183,9 @@ export default function ProductWorkbench({
                     <td>
                       <strong>{p.sku}</strong>
                       <div>{p.name_cn}</div>
-                      <div className="hub-meta">{p.name_en || "—"}</div>
+                      <div className="hub-meta">
+                        {p.id} · {p.name_en || "—"}
+                      </div>
                     </td>
                     <td>
                       <Badge>{p.category}</Badge>
@@ -217,12 +266,46 @@ export default function ProductWorkbench({
                           })
                         : "—"}
                     </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="hub-btn hub-btn-ghost hub-btn-sm"
+                        disabled={pending}
+                        onClick={() => {
+                          if (!p.name_cn.startsWith("TEST")) {
+                            flash("深度验收仅允许删除 TEST 前缀产品，以免误删业务样例");
+                            return;
+                          }
+                          startTransition(async () => {
+                            await deleteProductAction(p.id);
+                            flash(`已删除 ${p.id}`);
+                          });
+                        }}
+                      >
+                        删除
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section className="hub-block hub-stack">
+        <h2 className="hub-block-title">产品图片关联</h2>
+        <p className="hub-muted">
+          无图床上传 API；通过 URL 关联。AI 生成图必须勾选标记。
+        </p>
+        {filtered.slice(0, 8).map((p) => (
+          <article key={`img-${p.id}`} className="hub-block">
+            <strong>
+              {p.name_cn} · {p.sku}
+            </strong>
+            <ProductImageForm product={p} />
+          </article>
+        ))}
       </section>
 
       {message ? <p className="hub-toast">{message}</p> : null}

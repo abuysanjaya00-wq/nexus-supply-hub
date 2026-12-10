@@ -1,15 +1,21 @@
 import { draftInquiryBody, extractQuoteFromReply } from "@/lib/hub/inquiry";
 import { canPushMarketing, matchProductsForCustomer } from "@/lib/hub/matching";
+import { exportPartnerCatalogCsvRows } from "@/lib/hub/cost";
 import { appendAudit } from "@/lib/hub/audit";
 import { newId } from "@/lib/hub/ids";
 import {
   getOrSeedHubState,
+  normalizeHubState,
   resetHubLocalStorage,
+  saveHubStateToLocalStorage,
   updateLocalHubState,
 } from "@/lib/hub/browser-store";
 import type {
   CostBreakdown,
+  EvidenceEntityType,
+  EvidenceStatus,
   HubProduct,
+  HubState,
   InquiryChannel,
   ProductCategoryTag,
   ProductLifecycleStatus,
@@ -56,21 +62,75 @@ export async function addSearchBookmarkAction(input: {
 }
 
 export async function upsertSupplierAction(input: Partial<Supplier> & { name: string }) {
+  const name = input.name.trim();
+  if (!name) return { ok: false as const, error: "供应商名称不能为空" };
+
+  // 无工厂证据不得标记为已核实/工厂
+  const wantsVerified = Boolean(input.verified);
+  const evidenceNote = (input.notes ?? "").trim();
+  if (wantsVerified && evidenceNote.length < 8) {
+    return {
+      ok: false as const,
+      error: "标记「已核实」前须在备注中填写工厂/实地证据说明（不少于 8 字）",
+    };
+  }
+  if (wantsVerified) {
+    const snap = getOrSeedHubState();
+    const entityId = input.id;
+    const hasPassed = snap.evidences.some(
+      (e) =>
+        e.entity_type === "supplier" &&
+        (entityId ? e.entity_id === entityId : false) &&
+        e.status === "已通过",
+    );
+    // 新建时尚无 id：允许先保存未核实；已有 id 必须有已通过证据
+    if (entityId && !hasPassed) {
+      return {
+        ok: false as const,
+        error: "标记「已核实」前须在证据审核中通过至少一条供应商证据",
+      };
+    }
+    if (!entityId) {
+      return {
+        ok: false as const,
+        error: "请先创建供应商并提交证据审核通过后，再标记已核实",
+      };
+    }
+  }
+
+  if (!input.id) {
+    const snap = getOrSeedHubState();
+    const dup = snap.suppliers.find(
+      (s) => s.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (dup) {
+      return {
+        ok: false as const,
+        error: `重复导入：已存在同名供应商「${dup.name}」（${dup.id}），原数据未覆盖`,
+        duplicate_id: dup.id,
+      };
+    }
+  }
+
+  let savedId = input.id || "";
   updateLocalHubState(
     (state) => {
       const id = input.id || newId("sup");
+      savedId = id;
       const existing = state.suppliers.find((s) => s.id === id);
       const now = new Date().toISOString();
       if (existing) {
         Object.assign(existing, {
           ...input,
           id,
+          name,
+          verified: wantsVerified,
           updated_at: now,
         });
       } else {
         state.suppliers.unshift({
           id,
-          name: input.name,
+          name,
           contact: input.contact ?? "",
           wechat: input.wechat ?? "",
           phone: input.phone ?? "",
@@ -81,7 +141,7 @@ export async function upsertSupplierAction(input: Partial<Supplier> & { name: st
           moq_typical: input.moq_typical ?? 50,
           lead_days_typical: input.lead_days_typical ?? 14,
           notes: input.notes ?? "",
-          verified: Boolean(input.verified),
+          verified: wantsVerified,
           created_at: now,
           updated_at: now,
         });
@@ -91,11 +151,11 @@ export async function upsertSupplierAction(input: Partial<Supplier> & { name: st
       actor: "供应链运营",
       action: input.id ? "update" : "create",
       entity: "supplier",
-      entity_id: input.id || input.name,
-      detail: `保存供应商 ${input.name}`,
+      entity_id: savedId || name,
+      detail: `保存供应商 ${name}`,
     },
   );
-  return { ok: true as const };
+  return { ok: true as const, id: savedId };
 }
 
 export async function createBatchInquiriesAction(input: {
@@ -290,7 +350,7 @@ export async function promoteInquiryToCatalogAction(id: string) {
       if (row.extracted.packaging) product.packaging = row.extracted.packaging;
       product.status = "待核实";
       product.updated_at = new Date().toISOString();
-      supplier.verified = true;
+      // 入库不等于工厂核实：无证据不得自动标记 verified
       supplier.updated_at = product.updated_at;
       if (row.extracted.quote_cny !== null) {
         let cost = state.costs.find((c) => c.product_id === product.id);
@@ -307,11 +367,37 @@ export async function promoteInquiryToCatalogAction(id: string) {
             china_supply_margin_pct: null,
             target_retail_usd: null,
             currency_note: "由询盘回复导入采购价，其余字段待补",
+            purchase_cost_history: [
+              {
+                value_cny: row.extracted.quote_cny,
+                at: product.updated_at,
+                source: `inquiry:${row.id}`,
+              },
+            ],
             updated_at: product.updated_at,
           };
           state.costs.push(cost);
         } else {
+          const prev = cost.purchase_cost_cny;
+          if (prev !== null && prev !== row.extracted.quote_cny) {
+            cost.purchase_cost_history = [
+              ...(cost.purchase_cost_history ?? []),
+              {
+                value_cny: prev,
+                at: product.updated_at,
+                source: "pre-inquiry-overwrite",
+              },
+            ];
+          }
           cost.purchase_cost_cny = row.extracted.quote_cny;
+          cost.purchase_cost_history = [
+            ...(cost.purchase_cost_history ?? []),
+            {
+              value_cny: row.extracted.quote_cny,
+              at: product.updated_at,
+              source: `inquiry:${row.id}`,
+            },
+          ];
           cost.updated_at = product.updated_at;
         }
       }
@@ -390,10 +476,31 @@ export async function approvePartnerCatalogAction(input: {
 }
 
 export async function saveCostAction(input: CostBreakdown) {
+  let detail = "更新成本字段";
   updateLocalHubState(
     (state) => {
       const idx = state.costs.findIndex((c) => c.product_id === input.product_id);
-      const next = { ...input, updated_at: new Date().toISOString() };
+      const now = new Date().toISOString();
+      const prev = idx >= 0 ? state.costs[idx] : null;
+      const history = [...(prev?.purchase_cost_history ?? [])];
+      if (
+        prev &&
+        prev.purchase_cost_cny !== null &&
+        input.purchase_cost_cny !== null &&
+        prev.purchase_cost_cny !== input.purchase_cost_cny
+      ) {
+        history.push({
+          value_cny: prev.purchase_cost_cny,
+          at: now,
+          source: "manual-edit-previous",
+        });
+        detail = `采购价 ${prev.purchase_cost_cny} → ${input.purchase_cost_cny}（保留原值记录）`;
+      }
+      const next: CostBreakdown = {
+        ...input,
+        purchase_cost_history: history,
+        updated_at: now,
+      };
       if (idx >= 0) state.costs[idx] = next;
       else state.costs.push(next);
     },
@@ -402,7 +509,7 @@ export async function saveCostAction(input: CostBreakdown) {
       action: "update",
       entity: "cost",
       entity_id: input.product_id,
-      detail: "更新成本字段",
+      detail,
     },
   );
   return { ok: true as const };
@@ -416,6 +523,16 @@ export async function createProductAction(input: {
 }) {
   const name_cn = input.name_cn.trim();
   if (!name_cn) return { ok: false as const, error: "中文名必填" };
+  const snap = getOrSeedHubState();
+  const dup = snap.products.find(
+    (p) => p.name_cn.trim().toLowerCase() === name_cn.toLowerCase(),
+  );
+  if (dup) {
+    return {
+      ok: false as const,
+      error: `重复导入：已存在同名产品「${dup.name_cn}」（${dup.id}），原数据未覆盖`,
+    };
+  }
   let id = "";
   updateLocalHubState(
     (state) => {
@@ -433,6 +550,7 @@ export async function createProductAction(input: {
         source_1688_url: "",
         purchase_link_internal: "",
         image_url: "",
+        image_ai_generated: false,
         materials: "",
         customization: "",
         packaging: "",
@@ -452,6 +570,303 @@ export async function createProductAction(input: {
     },
   );
   return { ok: true as const, id };
+}
+
+export async function updateProductImageAction(input: {
+  id: string;
+  image_url: string;
+  image_ai_generated: boolean;
+}) {
+  updateLocalHubState(
+    (state) => {
+      const product = state.products.find((p) => p.id === input.id);
+      if (!product) throw new Error("产品不存在");
+      product.image_url = input.image_url.trim();
+      product.image_ai_generated = Boolean(input.image_ai_generated);
+      product.updated_at = new Date().toISOString();
+    },
+    {
+      actor: "供应链运营",
+      action: "update",
+      entity: "product_image",
+      entity_id: input.id,
+      detail: input.image_ai_generated
+        ? "更新产品图片（已标记 AI 生成）"
+        : "更新产品图片（实拍/非 AI）",
+    },
+  );
+  return { ok: true as const };
+}
+
+/** Replace entire hub state from a JSON backup (local only). */
+export function importHubBackupAction(raw: string) {
+  let parsed: HubState;
+  try {
+    parsed = JSON.parse(raw) as HubState;
+  } catch {
+    return { ok: false as const, error: "JSON 解析失败" };
+  }
+  if (parsed?.version !== 1 || !Array.isArray(parsed.products)) {
+    return { ok: false as const, error: "备份格式无效（需要 version:1 HubState）" };
+  }
+  saveHubStateToLocalStorage(normalizeHubState(parsed));
+  return { ok: true as const };
+}
+
+export function exportHubBackupJson(): string {
+  return JSON.stringify(getOrSeedHubState(), null, 2);
+}
+
+function csvEscape(v: string | boolean) {
+  const s = String(v);
+  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+/** Internal/admin product CSV — includes approval flag; may include unapproved rows. */
+export function exportProductsCsv(): string {
+  const state = getOrSeedHubState();
+  const header = [
+    "id",
+    "sku",
+    "name_cn",
+    "name_en",
+    "category",
+    "status",
+    "image_url",
+    "image_ai_generated",
+    "approved_for_partner_catalog",
+  ];
+  const rows = state.products.map((p) =>
+    [
+      p.id,
+      p.sku,
+      p.name_cn,
+      p.name_en,
+      p.category,
+      p.status,
+      p.image_url,
+      Boolean(p.image_ai_generated),
+      p.approved_for_partner_catalog,
+    ]
+      .map(csvEscape)
+      .join(","),
+  );
+  return [header.join(","), ...rows].join("\n");
+}
+
+/** Partner-facing CSV: approved products only; no purchase links. */
+export function exportPartnerCatalogCsv(): string {
+  return exportPartnerCatalogCsvRows(getOrSeedHubState().products);
+}
+
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQ) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQ = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === ",") {
+      out.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+/**
+ * Import products from CSV. Duplicate name_cn / id rows are skipped (no overwrite).
+ * Missing name_cn rows are rejected. Does not auto-approve partner catalog.
+ */
+export function importProductsCsvAction(raw: string) {
+  const text = raw.replace(/^\uFEFF/, "").trim();
+  if (!text) return { ok: false as const, error: "CSV 为空" };
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) {
+    return { ok: false as const, error: "CSV 至少需要表头与一行数据" };
+  }
+  const header = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
+  const idx = (name: string) => header.indexOf(name);
+  const nameIdx = idx("name_cn");
+  if (nameIdx < 0) {
+    return { ok: false as const, error: "缺少必填列 name_cn" };
+  }
+  let created = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+  updateLocalHubState(
+    (state) => {
+      for (let r = 1; r < lines.length; r++) {
+        const cols = parseCsvLine(lines[r]);
+        const name_cn = (cols[nameIdx] ?? "").trim();
+        if (!name_cn) {
+          errors.push(`第 ${r + 1} 行缺少 name_cn`);
+          skipped += 1;
+          continue;
+        }
+        const idCol = idx("id") >= 0 ? (cols[idx("id")] ?? "").trim() : "";
+        if (idCol && state.products.some((p) => p.id === idCol)) {
+          skipped += 1;
+          continue;
+        }
+        if (
+          state.products.some(
+            (p) => p.name_cn.trim().toLowerCase() === name_cn.toLowerCase(),
+          )
+        ) {
+          skipped += 1;
+          continue;
+        }
+        const categoryRaw =
+          idx("category") >= 0 ? (cols[idx("category")] ?? "").trim() : "Other";
+        const category = (
+          [
+            "Wedding",
+            "Home Decor",
+            "Pet Memorial",
+            "Jewelry",
+            "Baby",
+            "Wood Craft",
+            "Other",
+          ].includes(categoryRaw)
+            ? categoryRaw
+            : "Other"
+        ) as ProductCategoryTag;
+        const now = new Date().toISOString();
+        const id = idCol || newId("prd");
+        state.products.unshift({
+          id,
+          sku:
+            (idx("sku") >= 0 ? cols[idx("sku")]?.trim() : "") ||
+            `CSH-CSV-${Date.now().toString().slice(-4)}`,
+          name_cn,
+          name_en: idx("name_en") >= 0 ? (cols[idx("name_en")] ?? "").trim() : "",
+          category,
+          craft_notes: "",
+          status: "待研究",
+          supplier_ids: [],
+          source_1688_url: "",
+          purchase_link_internal: "",
+          image_url:
+            idx("image_url") >= 0 ? (cols[idx("image_url")] ?? "").trim() : "",
+          image_ai_generated: false,
+          materials: "",
+          customization: "",
+          packaging: "",
+          approved_for_partner_catalog: false,
+          verified_at: null,
+          created_at: now,
+          updated_at: now,
+        });
+        created += 1;
+      }
+    },
+    {
+      actor: "供应链运营",
+      action: "import",
+      entity: "product_csv",
+      entity_id: "batch",
+      detail: `CSV 导入产品：新建 ${created}，跳过 ${skipped}`,
+    },
+  );
+  return { ok: true as const, created, skipped, errors };
+}
+
+export async function createEvidenceAction(input: {
+  entity_type: EvidenceEntityType;
+  entity_id: string;
+  field: string;
+  note: string;
+  expires_at: string | null;
+}) {
+  const note = input.note.trim();
+  const field = input.field.trim();
+  const entity_id = input.entity_id.trim();
+  if (!entity_id || !field || note.length < 4) {
+    return { ok: false as const, error: "实体、字段与证据说明（≥4字）必填" };
+  }
+  let id = "";
+  updateLocalHubState(
+    (state) => {
+      id = newId("evd");
+      state.evidences.unshift({
+        id,
+        entity_type: input.entity_type,
+        entity_id,
+        field,
+        note,
+        status: "待审",
+        expires_at: input.expires_at || null,
+        created_at: new Date().toISOString(),
+        reviewed_at: null,
+        reviewed_by: null,
+      });
+    },
+    {
+      actor: "供应链运营",
+      action: "create",
+      entity: "evidence",
+      entity_id: id,
+      detail: `提交证据 ${input.entity_type}/${entity_id} · ${field}`,
+    },
+  );
+  return { ok: true as const, id };
+}
+
+export async function reviewEvidenceAction(input: {
+  id: string;
+  status: Extract<EvidenceStatus, "已通过" | "已驳回">;
+}) {
+  updateLocalHubState(
+    (state) => {
+      const row = state.evidences.find((e) => e.id === input.id);
+      if (!row) throw new Error("证据不存在");
+      row.status = input.status;
+      row.reviewed_at = new Date().toISOString();
+      row.reviewed_by = state.settings.operator_name;
+    },
+    {
+      actor: "供应链运营",
+      action: "approve",
+      entity: "evidence",
+      entity_id: input.id,
+      detail: `证据审核 → ${input.status}`,
+    },
+  );
+  return { ok: true as const };
+}
+
+export async function deleteProductAction(id: string) {
+  updateLocalHubState(
+    (state) => {
+      const before = state.products.length;
+      state.products = state.products.filter((p) => p.id !== id);
+      if (state.products.length === before) throw new Error("产品不存在");
+      state.costs = state.costs.filter((c) => c.product_id !== id);
+    },
+    {
+      actor: "供应链运营",
+      action: "delete",
+      entity: "product",
+      entity_id: id,
+      detail: `删除产品 ${id}`,
+    },
+  );
+  return { ok: true as const };
 }
 
 export async function convertLeadToCustomerAction(leadId: string) {

@@ -1,11 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { saveCostAction } from "@/app/actions/hubActions";
+import { getHubSnapshot, saveCostAction } from "@/app/actions/hubActions";
 import type { CostBreakdown } from "@/lib/hub/types";
 
 const FIELDS: Array<{
-  key: keyof Omit<CostBreakdown, "product_id" | "currency_note" | "updated_at">;
+  key: keyof Omit<
+    CostBreakdown,
+    "product_id" | "currency_note" | "updated_at" | "purchase_cost_history"
+  >;
   label: string;
   step?: string;
 }> = [
@@ -68,6 +71,10 @@ export default function CostEditor({
             ...form,
             product_id: productId,
           });
+          const latest = getHubSnapshot().costs.find(
+            (c) => c.product_id === productId,
+          );
+          if (latest) setForm({ ...latest });
           setMessage("成本已保存");
         });
       }}
@@ -94,6 +101,19 @@ export default function CostEditor({
           }
         />
       </label>
+      {(form.purchase_cost_history?.length ?? 0) > 0 ? (
+        <div className="hub-block">
+          <h3 className="hub-block-title">采购价修改记录</h3>
+          <ul className="hub-meta">
+            {form.purchase_cost_history!.map((h, i) => (
+              <li key={`${h.at}-${i}`}>
+                {h.value_cny} CNY · {new Date(h.at).toLocaleString("zh-CN")} ·{" "}
+                {h.source}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <button type="submit" className="hub-btn" disabled={pending}>
         {pending ? "保存中…" : "保存成本"}
       </button>
