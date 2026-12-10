@@ -87,19 +87,26 @@ export default function Home() {
             Final architecture
           </p>
           <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight">
-            十六项后台导航
+            七大后台模块
           </h2>
           <ul className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {HUB_NAV.map((item) => (
-              <li key={item.href}>
+            {HUB_NAV.map((group) => (
+              <li key={group.id}>
                 <Link
-                  href={item.href}
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-white/65 px-4 py-3.5 backdrop-blur transition hover:-translate-y-0.5 hover:border-[rgba(15,107,92,0.28)] hover:bg-white/90"
+                  href={group.href ?? group.children?.[0]?.href ?? "/hub"}
+                  className="group flex flex-col gap-2 rounded-2xl border border-[var(--line)] bg-white/65 px-4 py-3.5 backdrop-blur transition hover:-translate-y-0.5 hover:border-[rgba(15,107,92,0.28)] hover:bg-white/90"
                 >
-                  <span className="text-sm font-bold text-[var(--ink)]">
-                    {item.label}
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-bold text-[var(--ink)]">
+                      {group.label}
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-[var(--accent)] opacity-0 transition group-hover:opacity-100" />
                   </span>
-                  <ArrowRight className="h-4 w-4 text-[var(--accent)] opacity-0 transition group-hover:opacity-100" />
+                  {group.children?.length ? (
+                    <span className="text-xs font-medium text-[var(--muted)]">
+                      {group.children.map((c) => c.label).join(" · ")}
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}

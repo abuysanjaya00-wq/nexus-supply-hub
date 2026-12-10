@@ -3,22 +3,44 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Menu, X } from "lucide-react";
-import { HUB_BRAND, HUB_NAV } from "@/lib/hub/nav";
+import { ChevronDown, Menu, X } from "lucide-react";
+import {
+  findHubGroupId,
+  HUB_BRAND,
+  HUB_NAV,
+  isHubLeafActive,
+} from "@/lib/hub/nav";
 
 export default function HubShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const activeGroupId = findHubGroupId(pathname);
+  const [expandOverride, setExpandOverride] = useState<{
+    path: string;
+    id: string | null;
+  } | null>(null);
+
+  const expandedId =
+    expandOverride && expandOverride.path === pathname
+      ? expandOverride.id
+      : activeGroupId;
+
+  function toggleGroup(id: string) {
+    setExpandOverride({
+      path: pathname,
+      id: expandedId === id ? null : id,
+    });
+  }
 
   return (
     <div className="hub-root">
       <div className="hub-atmosphere" aria-hidden />
-      <aside className={`hub-sidebar ${open ? "is-open" : ""}`}>
+      <aside className={`hub-sidebar ${drawerOpen ? "is-open" : ""}`}>
         <div className="hub-brand">
           <Link
             href="/hub"
             className="hub-brand-mark"
-            onClick={() => setOpen(false)}
+            onClick={() => setDrawerOpen(false)}
           >
             {HUB_BRAND.short}
           </Link>
@@ -29,52 +51,94 @@ export default function HubShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="hub-nav" aria-label="ChinaSupply Hub 导航">
-          {HUB_NAV.map((item) => {
-            const active =
-              item.href === "/hub"
-                ? pathname === "/hub"
-                : pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`);
+          {HUB_NAV.map((group) => {
+            if (group.href) {
+              const active = isHubLeafActive(pathname, group.href);
+              return (
+                <Link
+                  key={group.id}
+                  href={group.href}
+                  className={`hub-nav-top ${active ? "is-active" : ""}`}
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  {group.label}
+                </Link>
+              );
+            }
+
+            const expanded = expandedId === group.id;
+            const groupActive = activeGroupId === group.id;
+
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`hub-nav-link ${active ? "is-active" : ""}`}
-                onClick={() => setOpen(false)}
+              <div
+                key={group.id}
+                className={`hub-nav-group ${groupActive ? "is-current" : ""} ${expanded ? "is-open" : ""}`}
               >
-                {item.label}
-              </Link>
+                <button
+                  type="button"
+                  className="hub-nav-top hub-nav-toggle"
+                  aria-expanded={expanded}
+                  onClick={() => toggleGroup(group.id)}
+                >
+                  <span>{group.label}</span>
+                  <ChevronDown
+                    className={`hub-nav-chevron ${expanded ? "is-open" : ""}`}
+                    aria-hidden
+                  />
+                </button>
+                {expanded ? (
+                  <div className="hub-nav-children" role="group">
+                    {(group.children ?? []).map((child) => {
+                      const active = isHubLeafActive(pathname, child.href);
+                      return (
+                        <Link
+                          key={child.href}
+                          href={child.href}
+                          className={`hub-nav-child ${active ? "is-active" : ""}`}
+                          onClick={() => setDrawerOpen(false)}
+                        >
+                          {child.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </nav>
 
         <div className="hub-sidebar-foot">
-          <Link href="/" className="hub-foot-link" onClick={() => setOpen(false)}>
+          <Link
+            href="/"
+            className="hub-foot-link"
+            onClick={() => setDrawerOpen(false)}
+          >
             返回首页
           </Link>
           <Link
             href="/products"
             className="hub-foot-link"
-            onClick={() => setOpen(false)}
+            onClick={() => setDrawerOpen(false)}
           >
             原选品中心
           </Link>
           <Link
             href="/workbench"
             className="hub-foot-link"
-            onClick={() => setOpen(false)}
+            onClick={() => setDrawerOpen(false)}
           >
             Fashion 工作台
           </Link>
         </div>
       </aside>
 
-      {open ? (
+      {drawerOpen ? (
         <button
           type="button"
           className="hub-scrim"
           aria-label="关闭菜单"
-          onClick={() => setOpen(false)}
+          onClick={() => setDrawerOpen(false)}
         />
       ) : null}
 
@@ -84,9 +148,13 @@ export default function HubShell({ children }: { children: React.ReactNode }) {
             type="button"
             className="hub-menu-btn"
             aria-label="打开菜单"
-            onClick={() => setOpen(true)}
+            onClick={() => setDrawerOpen(true)}
           >
-            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {drawerOpen ? (
+              <X className="h-5 w-5" />
+            ) : (
+              <Menu className="h-5 w-5" />
+            )}
           </button>
           <div>
             <p className="hub-topbar-product">{HUB_BRAND.product}</p>

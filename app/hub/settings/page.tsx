@@ -1,51 +1,48 @@
 "use client";
 
-import { useHubState } from "@/app/hub/use-hub-state";
+import Link from "next/link";
 import { PageHeader } from "../ui";
-import SettingsForm from "./settings-form";
 
-export default function SettingsPage() {
-  const state = useHubState();
+const LINKS = [
+  {
+    href: "/hub/settings/access",
+    label: "账号权限",
+    desc: "操作人、审批与营销同意开关",
+  },
+  {
+    href: "/hub/settings/data",
+    label: "数据管理",
+    desc: "localStorage 规模与重置种子数据",
+  },
+  {
+    href: "/hub/settings/evidence",
+    label: "证据审核",
+    desc: "询盘批准、推送同意与广告状态留痕",
+  },
+  {
+    href: "/hub/settings/audit",
+    label: "操作日志",
+    desc: "完整业务操作审计列表",
+  },
+];
+
+export default function SettingsIndexPage() {
   return (
     <div className="hub-panel">
       <PageHeader
-        title="16 系统设置"
-        lede="权限开关、汇率与操作人配置。重要操作写入审计日志；不自动连接未授权外部平台。"
+        title="系统设置"
+        lede="设置已拆为四个子入口；原有配置与审计能力全部保留。"
       />
-      <SettingsForm settings={state.settings} />
-      <section className="hub-block">
-        <h2 className="hub-block-title">审计日志</h2>
-        <div className="hub-table-wrap">
-          <table className="hub-table">
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>操作人</th>
-                <th>动作</th>
-                <th>对象</th>
-                <th>详情</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.audit.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    {new Date(row.at).toLocaleString("zh-CN", {
-                      timeZone: "Asia/Shanghai",
-                    })}
-                  </td>
-                  <td>{row.actor}</td>
-                  <td>{row.action}</td>
-                  <td>
-                    {row.entity}/{row.entity_id}
-                  </td>
-                  <td>{row.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <ul className="hub-grid-2" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+        {LINKS.map((item) => (
+          <li key={item.href}>
+            <Link href={item.href} className="hub-block" style={{ display: "block" }}>
+              <h2 className="hub-block-title">{item.label}</h2>
+              <p className="hub-muted">{item.desc}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

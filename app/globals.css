@@ -1336,7 +1336,80 @@ body {
   flex-direction: column;
   gap: 0.2rem;
   overflow: auto;
+  flex: 1;
+  min-height: 0;
+  padding-right: 0.1rem;
 }
+.hub-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.hub-nav-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--hub-soft);
+  text-decoration: none;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+}
+.hub-nav-top:hover {
+  background: rgba(15, 107, 92, 0.08);
+  color: var(--hub-accent-deep);
+}
+.hub-nav-top.is-active {
+  background: var(--hub-ink);
+  color: #f3f8f5;
+}
+.hub-nav-group.is-current > .hub-nav-toggle {
+  color: var(--hub-accent-deep);
+  background: rgba(15, 107, 92, 0.1);
+}
+.hub-nav-chevron {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: transform 0.18s ease;
+}
+.hub-nav-chevron.is-open {
+  transform: rotate(180deg);
+}
+.hub-nav-children {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.1rem 0 0.35rem 0.55rem;
+  border-left: 2px solid rgba(15, 107, 92, 0.18);
+  margin: 0 0 0.2rem 0.55rem;
+}
+.hub-nav-child {
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.6rem;
+  color: var(--hub-soft);
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.hub-nav-child:hover {
+  background: rgba(15, 107, 92, 0.08);
+  color: var(--hub-accent-deep);
+}
+.hub-nav-child.is-active {
+  background: var(--hub-ink);
+  color: #f3f8f5;
+}
+/* legacy flat link class kept for any leftover references */
 .hub-nav-link {
   padding: 0.55rem 0.7rem;
   border-radius: 0.7rem;
@@ -1570,6 +1643,12 @@ body {
   border: 1px solid var(--hub-line);
 }
 .hub-btn-row { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.hub-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 .hub-toast { color: var(--hub-ok); font-weight: 700; }
 .hub-empty {
   padding: 1.4rem;
