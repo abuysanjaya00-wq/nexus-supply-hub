@@ -1,18 +1,37 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { HubProduct } from "@/lib/hub/types";
-import { safeFetchPublicUrl } from "@/lib/safe-fetch";
 
 const PAPER = rgb(0.98, 0.97, 0.95);
 const INK = rgb(0.12, 0.14, 0.16);
 const ACCENT = rgb(0.15, 0.35, 0.32);
 const MUTED = rgb(0.4, 0.42, 0.45);
 
+function isBlockedImageHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    host === "::1"
+  ) {
+    return true;
+  }
+  return /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(
+    host,
+  );
+}
+
+/** Browser-safe image fetch: https only, no redirects, block private hosts. */
 async function embedImage(pdf: PDFDocument, url: string) {
-  if (!url || !url.startsWith("http")) return null;
+  if (!url || !url.startsWith("https://")) return null;
   try {
-    const response = await safeFetchPublicUrl(url, {
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) return null;
+    if (isBlockedImageHost(parsed.hostname)) return null;
+    const response = await fetch(url, {
+      redirect: "error",
       signal: AbortSignal.timeout(8000),
-      maxRedirects: 2,
     });
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
