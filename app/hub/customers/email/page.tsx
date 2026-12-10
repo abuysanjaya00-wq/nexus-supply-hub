@@ -1,9 +1,11 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { EmptyState, PageHeader } from "../../ui";
 import CustomerCrmCard from "../customer-crm-card";
 
-export default async function EmailCustomersPage() {
-  const state = await readHubState();
+export default function EmailCustomersPage() {
+  const state = useHubState();
   const customers = state.customers.filter((c) => c.email.trim());
 
   return (

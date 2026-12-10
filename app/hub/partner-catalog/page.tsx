@@ -1,10 +1,12 @@
+"use client";
+
 import { partnerSafeProduct } from "@/lib/hub/cost";
-import { readHubState } from "@/lib/hub/store";
+import { useHubState } from "@/app/hub/use-hub-state";
 import { Badge, EmptyState, PageHeader } from "../ui";
 import "../hub-crm.css";
 
-export default async function PartnerCatalogPage() {
-  const state = await readHubState();
+export default function PartnerCatalogPage() {
+  const state = useHubState();
   const products = state.products
     .filter((p) => p.approved_for_partner_catalog)
     .map((p) => partnerSafeProduct(p));

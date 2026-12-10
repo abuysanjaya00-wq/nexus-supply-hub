@@ -1,9 +1,11 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { Badge, PageHeader } from "../ui";
 import InquiryWorkbench from "./inquiry-workbench";
 
-export default async function InquiriesPage() {
-  const state = await readHubState();
+export default function InquiriesPage() {
+  const state = useHubState();
   const pendingCount = state.inquiries.filter((i) =>
     ["草稿", "待审核"].includes(i.status),
   ).length;

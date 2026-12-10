@@ -1,9 +1,11 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { Badge, PageHeader, PRODUCT_LIFECYCLE_STATUSES } from "../ui";
 import ProductWorkbench from "./product-workbench";
 
-export default async function ProductsPage() {
-  const state = await readHubState();
+export default function ProductsPage() {
+  const state = useHubState();
   const funnel = PRODUCT_LIFECYCLE_STATUSES.map((status) => ({
     status,
     count: state.products.filter((p) => p.status === status).length,

@@ -1,11 +1,11 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { createSeedState } from "@/lib/hub/seed";
-import type {
-  AuditAction,
-  AuditLog,
-  HubState,
-} from "@/lib/hub/types";
+import type { AuditLog, HubState } from "@/lib/hub/types";
+import { appendAudit } from "@/lib/hub/audit";
+import { newId } from "@/lib/hub/ids";
+
+export { appendAudit, newId };
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const STORE_PATH = path.join(DATA_DIR, "chinasupply-hub.json");
@@ -30,6 +30,7 @@ async function ensureStore(): Promise<HubState> {
   }
 }
 
+/** Server/file fallback. Browser UI should use lib/hub/browser-store.ts (localStorage). */
 export async function readHubState(): Promise<HubState> {
   return ensureStore();
 }
@@ -46,7 +47,7 @@ export async function updateHubState(
     if (audit) {
       next.audit = [
         {
-          id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: newId("aud"),
           at: new Date().toISOString(),
           ...audit,
         },
@@ -63,24 +64,3 @@ export async function updateHubState(
   return run;
 }
 
-export function newId(prefix: string) {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-export function appendAudit(
-  state: HubState,
-  partial: {
-    actor: string;
-    action: AuditAction;
-    entity: string;
-    entity_id: string;
-    detail: string;
-  },
-) {
-  state.audit.unshift({
-    id: newId("aud"),
-    at: new Date().toISOString(),
-    ...partial,
-  });
-  state.audit = state.audit.slice(0, 200);
-}

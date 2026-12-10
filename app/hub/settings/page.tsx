@@ -1,9 +1,11 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { PageHeader } from "../ui";
 import SettingsForm from "./settings-form";
 
-export default async function SettingsPage() {
-  const state = await readHubState();
+export default function SettingsPage() {
+  const state = useHubState();
   return (
     <div className="hub-panel">
       <PageHeader

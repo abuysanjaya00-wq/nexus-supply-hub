@@ -86,8 +86,10 @@ export default function SettingsForm({ settings }: { settings: HubSettings }) {
       <div className="hub-block">
         <h2 className="hub-block-title">本地数据</h2>
         <p className="hub-muted">
-          业务数据保存在服务器本地 <code>.data/chinasupply-hub.json</code>
-          ，不会伪造外部 API 连接状态。重置将恢复示例种子数据。
+          业务数据保存在浏览器 <code>localStorage</code>
+          （键名 <code>chinasupply-hub-state-v1</code>
+          ），与早期 listing 草稿相同，刷新页面不会丢失。不会伪造外部 API
+          连接状态。重置将恢复示例种子数据。
         </p>
         <button
           type="button"

@@ -1,4 +1,6 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { PageHeader, Badge } from "../ui";
 
 const CATEGORY_NOTES = [
@@ -20,8 +22,8 @@ const CATEGORY_NOTES = [
   },
 ];
 
-export default async function MarketPage() {
-  const state = await readHubState();
+export default function MarketPage() {
+  const state = useHubState();
   const byCategory = CATEGORY_NOTES.map((row) => ({
     ...row,
     products: state.products.filter((p) => p.category === row.category).length,

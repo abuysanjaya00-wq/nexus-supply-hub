@@ -1,9 +1,11 @@
+"use client";
+
 import Link from "next/link";
-import { readHubState } from "@/lib/hub/store";
+import { useHubState } from "@/app/hub/use-hub-state";
 import { PageHeader, Badge } from "./ui";
 
-export default async function HubOverviewPage() {
-  const state = await readHubState();
+export default function HubOverviewPage() {
+  const state = useHubState();
   const openInquiries = state.inquiries.filter((i) =>
     ["草稿", "待审核", "已批准", "已发送"].includes(i.status),
   ).length;

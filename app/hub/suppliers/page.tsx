@@ -1,10 +1,12 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { Badge, EmptyState, PageHeader } from "../ui";
 import SupplierForm from "./supplier-form";
 import SupplierEditor from "./supplier-editor";
 
-export default async function SuppliersPage() {
-  const state = await readHubState();
+export default function SuppliersPage() {
+  const state = useHubState();
 
   return (
     <div className="hub-panel">

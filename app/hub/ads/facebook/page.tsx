@@ -1,12 +1,14 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import type { ProductLifecycleStatus } from "@/lib/hub/types";
 import { Badge, EmptyState, PageHeader } from "../../ui";
 import AdCreateForm from "../ad-create-form";
 
 const VERIFIED: ProductLifecycleStatus[] = ["已核价", "已自测", "可上架"];
 
-export default async function FacebookAdsPage() {
-  const state = await readHubState();
+export default function FacebookAdsPage() {
+  const state = useHubState();
   const ads = state.ads.filter((a) => a.platform === "Facebook");
   const verifiedProducts = state.products
     .filter((p) => VERIFIED.includes(p.status))

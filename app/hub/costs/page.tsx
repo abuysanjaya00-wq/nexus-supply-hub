@@ -1,11 +1,13 @@
+"use client";
+
 import { computeCostProfit } from "@/lib/hub/cost";
-import { readHubState } from "@/lib/hub/store";
+import { useHubState } from "@/app/hub/use-hub-state";
 import { Badge, EmptyState, PageHeader } from "../ui";
 import "../hub-crm.css";
 import CostEditor from "./cost-editor";
 
-export default async function CostsPage() {
-  const state = await readHubState();
+export default function CostsPage() {
+  const state = useHubState();
   const fx = state.settings.fx_cny_to_usd;
 
   return (

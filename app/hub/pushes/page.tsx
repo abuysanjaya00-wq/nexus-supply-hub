@@ -1,9 +1,11 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { Badge, EmptyState, PageHeader } from "../ui";
 import PushPanel from "./push-panel";
 
-export default async function PushesPage() {
-  const state = await readHubState();
+export default function PushesPage() {
+  const state = useHubState();
   const productName = (id: string) =>
     state.products.find((p) => p.id === id)?.name_cn ?? id;
   const customerName = (id: string) =>

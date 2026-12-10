@@ -1,9 +1,12 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
 import { draftInquiryBody, extractQuoteFromReply } from "@/lib/hub/inquiry";
 import { canPushMarketing, matchProductsForCustomer } from "@/lib/hub/matching";
-import { appendAudit, newId, readHubState, updateHubState } from "@/lib/hub/store";
+import { appendAudit } from "@/lib/hub/audit";
+import { newId } from "@/lib/hub/ids";
+import {
+  getOrSeedHubState,
+  resetHubLocalStorage,
+  updateLocalHubState,
+} from "@/lib/hub/browser-store";
 import type {
   CostBreakdown,
   HubProduct,
@@ -13,22 +16,12 @@ import type {
   Supplier,
 } from "@/lib/hub/types";
 
-function revalidateHub() {
-  revalidatePath("/hub", "layout");
+export function getHubSnapshot() {
+  return getOrSeedHubState();
 }
 
-export async function getHubSnapshot() {
-  return readHubState();
-}
-
-export async function resetHubSeedAction() {
-  const { createSeedState } = await import("@/lib/hub/seed");
-  const { promises: fs } = await import("fs");
-  const path = await import("path");
-  const storePath = path.join(process.cwd(), ".data", "chinasupply-hub.json");
-  await fs.mkdir(path.dirname(storePath), { recursive: true });
-  await fs.writeFile(storePath, JSON.stringify(createSeedState(), null, 2), "utf8");
-  revalidateHub();
+export function resetHubSeedAction() {
+  resetHubLocalStorage();
   return { ok: true as const };
 }
 
@@ -39,7 +32,7 @@ export async function addSearchBookmarkAction(input: {
 }) {
   const keyword = input.keyword.trim();
   if (!keyword) return { ok: false as const, error: "关键词不能为空" };
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       state.searches.unshift({
         id: newId("srch"),
@@ -59,12 +52,11 @@ export async function addSearchBookmarkAction(input: {
       detail: `记录 1688 人工搜索关键词：${keyword}`,
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
 export async function upsertSupplierAction(input: Partial<Supplier> & { name: string }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const id = input.id || newId("sup");
       const existing = state.suppliers.find((s) => s.id === id);
@@ -103,7 +95,6 @@ export async function upsertSupplierAction(input: Partial<Supplier> & { name: st
       detail: `保存供应商 ${input.name}`,
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -116,7 +107,7 @@ export async function createBatchInquiriesAction(input: {
     return { ok: false as const, error: "请至少选择一个供应商" };
   }
   let created = 0;
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const product = state.products.find((p) => p.id === input.product_id);
       if (!product) throw new Error("产品不存在");
@@ -169,7 +160,6 @@ export async function createBatchInquiriesAction(input: {
       detail: `批量生成 ${created} 条待审核询盘（不会自动发送）`,
     },
   );
-  revalidateHub();
   return { ok: true as const, created };
 }
 
@@ -178,7 +168,7 @@ export async function updateInquiryBodyAction(input: {
   subject: string;
   body: string;
 }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const row = state.inquiries.find((i) => i.id === input.id);
       if (!row) throw new Error("询盘不存在");
@@ -197,12 +187,11 @@ export async function updateInquiryBodyAction(input: {
       detail: "编辑询盘内容",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
 export async function approveInquiryAction(id: string) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const row = state.inquiries.find((i) => i.id === id);
       if (!row) throw new Error("询盘不存在");
@@ -222,7 +211,6 @@ export async function approveInquiryAction(id: string) {
       detail: "人工批准询盘，仍需手动复制发送",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -230,7 +218,7 @@ export async function markInquirySentAction(input: {
   id: string;
   channel: InquiryChannel;
 }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const row = state.inquiries.find((i) => i.id === input.id);
       if (!row) throw new Error("询盘不存在");
@@ -250,7 +238,6 @@ export async function markInquirySentAction(input: {
       detail: `标记询盘已通过「${input.channel}」人工发送（系统未自动外发）`,
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -260,7 +247,7 @@ export async function importInquiryReplyAction(input: {
 }) {
   const reply = input.reply_raw.trim();
   if (!reply) return { ok: false as const, error: "回复内容不能为空" };
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const row = state.inquiries.find((i) => i.id === input.id);
       if (!row) throw new Error("询盘不存在");
@@ -278,12 +265,11 @@ export async function importInquiryReplyAction(input: {
       detail: "粘贴导入供应商回复并本地提取报价字段",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
 export async function promoteInquiryToCatalogAction(id: string) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const row = state.inquiries.find((i) => i.id === id);
       if (!row) throw new Error("询盘不存在");
@@ -340,7 +326,6 @@ export async function promoteInquiryToCatalogAction(id: string) {
       detail: "将有效供应商与产品资料写入内部供应链目录",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -348,7 +333,7 @@ export async function updateProductStatusAction(input: {
   id: string;
   status: ProductLifecycleStatus;
 }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const product = state.products.find((p) => p.id === input.id);
       if (!product) throw new Error("产品不存在");
@@ -369,7 +354,6 @@ export async function updateProductStatusAction(input: {
       detail: `产品状态变更为 ${input.status}`,
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -377,7 +361,7 @@ export async function approvePartnerCatalogAction(input: {
   id: string;
   approved: boolean;
 }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const product = state.products.find((p) => p.id === input.id);
       if (!product) throw new Error("产品不存在");
@@ -402,12 +386,11 @@ export async function approvePartnerCatalogAction(input: {
       detail: input.approved ? "批准进入合作产品目录" : "移出合作产品目录",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
 export async function saveCostAction(input: CostBreakdown) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const idx = state.costs.findIndex((c) => c.product_id === input.product_id);
       const next = { ...input, updated_at: new Date().toISOString() };
@@ -422,7 +405,6 @@ export async function saveCostAction(input: CostBreakdown) {
       detail: "更新成本字段",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -435,7 +417,7 @@ export async function createProductAction(input: {
   const name_cn = input.name_cn.trim();
   if (!name_cn) return { ok: false as const, error: "中文名必填" };
   let id = "";
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       id = newId("prd");
       const now = new Date().toISOString();
@@ -469,12 +451,11 @@ export async function createProductAction(input: {
       detail: `新建产品 ${name_cn}`,
     },
   );
-  revalidateHub();
   return { ok: true as const, id };
 }
 
 export async function convertLeadToCustomerAction(leadId: string) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const lead = state.leads.find((l) => l.id === leadId);
       if (!lead) throw new Error("线索不存在");
@@ -512,7 +493,6 @@ export async function convertLeadToCustomerAction(leadId: string) {
       detail: "线索转入客户档案（默认无营销同意）",
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -521,7 +501,7 @@ export async function setCustomerConsentAction(input: {
   marketing_consent: boolean;
   unsubscribed?: boolean;
 }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const customer = state.customers.find((c) => c.customer_id === input.customer_id);
       if (!customer) throw new Error("客户不存在");
@@ -538,7 +518,6 @@ export async function setCustomerConsentAction(input: {
       detail: `营销同意=${input.marketing_consent} 退订=${Boolean(input.unsubscribed)}`,
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -549,7 +528,7 @@ export async function addCommunicationAction(input: {
 }) {
   const summary = input.summary.trim();
   if (!summary) return { ok: false as const, error: "沟通摘要不能为空" };
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const customer = state.customers.find((c) => c.customer_id === input.customer_id);
       if (!customer) throw new Error("客户不存在");
@@ -573,7 +552,6 @@ export async function addCommunicationAction(input: {
       detail: summary.slice(0, 80),
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -581,7 +559,7 @@ export async function createCatalogPushAction(input: {
   customer_id: string;
   channel: "WhatsApp" | "Email";
 }) {
-  const state = await readHubState();
+  const state = getOrSeedHubState();
   const customer = state.customers.find((c) => c.customer_id === input.customer_id);
   if (!customer) return { ok: false as const, error: "客户不存在" };
   if (state.settings.require_marketing_consent) {
@@ -595,7 +573,7 @@ export async function createCatalogPushAction(input: {
       error: "没有与客户标签匹配且已批准的合作目录产品",
     };
   }
-  await updateHubState(
+  updateLocalHubState(
     (draft) => {
       const now = new Date().toISOString();
       draft.pushes.unshift({
@@ -631,7 +609,6 @@ export async function createCatalogPushAction(input: {
       detail: `生成并记录 ${matched.length} 个产品的目录推送（未自动外发）`,
     },
   );
-  revalidateHub();
   return { ok: true as const, count: matched.length };
 }
 
@@ -641,7 +618,7 @@ export async function updateSettingsAction(input: {
   require_inquiry_approval: boolean;
   require_marketing_consent: boolean;
 }) {
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       state.settings.operator_name = input.operator_name.trim() || state.settings.operator_name;
       state.settings.fx_cny_to_usd = input.fx_cny_to_usd;
@@ -656,7 +633,6 @@ export async function updateSettingsAction(input: {
       });
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }
 
@@ -670,7 +646,7 @@ export async function createAdAssetAction(input: {
 }) {
   const title = input.title.trim();
   if (!title) return { ok: false as const, error: "标题必填" };
-  await updateHubState(
+  updateLocalHubState(
     (state) => {
       const products = state.products.filter((p) => input.product_ids.includes(p.id));
       const unverified = products.filter(
@@ -710,6 +686,5 @@ export async function createAdAssetAction(input: {
       detail: `创建 ${input.platform} 广告素材草稿`,
     },
   );
-  revalidateHub();
   return { ok: true as const };
 }

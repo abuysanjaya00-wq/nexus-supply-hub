@@ -1,13 +1,15 @@
+"use client";
+
 import { partnerSafeProduct } from "@/lib/hub/cost";
-import { readHubState } from "@/lib/hub/store";
+import { useHubState } from "@/app/hub/use-hub-state";
 import type { ProductLifecycleStatus } from "@/lib/hub/types";
 import { Badge, EmptyState, PageHeader } from "../ui";
 import "../hub-crm.css";
 
 const ALBUM_STATUSES: ProductLifecycleStatus[] = ["已核价", "已自测", "可上架"];
 
-export default async function AlbumsPage() {
-  const state = await readHubState();
+export default function AlbumsPage() {
+  const state = useHubState();
   const products = state.products
     .filter((p) => ALBUM_STATUSES.includes(p.status))
     .map((p) => partnerSafeProduct(p));

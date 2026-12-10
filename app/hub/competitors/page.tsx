@@ -1,4 +1,6 @@
-import { readHubState } from "@/lib/hub/store";
+"use client";
+
+import { useHubState } from "@/app/hub/use-hub-state";
 import { PageHeader, Badge } from "../ui";
 
 const COMPETITOR_NOTES = [
@@ -19,8 +21,8 @@ const COMPETITOR_NOTES = [
   },
 ];
 
-export default async function CompetitorsPage() {
-  const state = await readHubState();
+export default function CompetitorsPage() {
+  const state = useHubState();
 
   return (
     <div className="hub-panel">

@@ -92,7 +92,7 @@ export default function HubShell({ children }: { children: React.ReactNode }) {
             <p className="hub-topbar-product">{HUB_BRAND.product}</p>
             <p className="hub-topbar-line">闭环运营中枢</p>
           </div>
-          <span className="hub-pill">本地业务流程 · 无自动外发</span>
+          <span className="hub-pill">浏览器 localStorage · 无自动外发</span>
         </header>
         <div className="hub-content">{children}</div>
       </div>
