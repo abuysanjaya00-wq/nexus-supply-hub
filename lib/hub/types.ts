@@ -1,0 +1,267 @@
+/** ChinaSupply Hub domain types — local-first business state */
+
+export type ProductLifecycleStatus =
+  | "待研究"
+  | "待询盘"
+  | "询盘中"
+  | "待核实"
+  | "已核价"
+  | "已自测"
+  | "可上架"
+  | "淘汰";
+
+export type ProductCategoryTag =
+  | "Wedding"
+  | "Home Decor"
+  | "Pet Memorial"
+  | "Jewelry"
+  | "Baby"
+  | "Wood Craft"
+  | "Other";
+
+export type InquiryStatus =
+  | "草稿"
+  | "待审核"
+  | "已批准"
+  | "已发送"
+  | "已回复"
+  | "已入库"
+  | "已关闭";
+
+export type InquiryChannel = "手动复制" | "邮件草稿" | "线下微信";
+
+export type LeadSource =
+  | "Etsy合作广告"
+  | "Facebook广告"
+  | "WhatsApp主动咨询"
+  | "邮箱主动咨询"
+  | "转介绍"
+  | "其他";
+
+export type CooperationStage =
+  | "线索"
+  | "首次沟通"
+  | "需求确认"
+  | "目录已推送"
+  | "样品/报价"
+  | "合作中"
+  | "暂停"
+  | "流失";
+
+export type AuditAction =
+  | "create"
+  | "update"
+  | "approve"
+  | "reject"
+  | "send"
+  | "import"
+  | "push"
+  | "status_change"
+  | "consent_change";
+
+export type Supplier = {
+  id: string;
+  name: string;
+  contact: string;
+  wechat: string;
+  phone: string;
+  email: string;
+  region: string;
+  categories: ProductCategoryTag[];
+  crafts: string[];
+  moq_typical: number;
+  lead_days_typical: number;
+  notes: string;
+  verified: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type HubProduct = {
+  id: string;
+  sku: string;
+  name_cn: string;
+  name_en: string;
+  category: ProductCategoryTag;
+  craft_notes: string;
+  status: ProductLifecycleStatus;
+  supplier_ids: string[];
+  source_1688_url: string;
+  /** Internal only — never expose in partner catalog */
+  purchase_link_internal: string;
+  image_url: string;
+  materials: string;
+  customization: string;
+  packaging: string;
+  approved_for_partner_catalog: boolean;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CostBreakdown = {
+  product_id: string;
+  purchase_cost_cny: number | null;
+  domestic_shipping_cny: number | null;
+  packaging_cny: number | null;
+  international_shipping_usd: number | null;
+  other_fulfillment_usd: number | null;
+  platform_fees_usd: number | null;
+  reseller_target_margin_pct: number | null;
+  china_supply_margin_pct: number | null;
+  target_retail_usd: number | null;
+  currency_note: string;
+  updated_at: string;
+};
+
+export type CostComputation =
+  | {
+      complete: true;
+      unit_landed_usd: number;
+      suggested_wholesale_usd: number;
+      suggested_retail_usd: number;
+      china_supply_profit_usd: number;
+      reseller_profit_usd: number;
+    }
+  | {
+      complete: false;
+      missing: string[];
+      message: string;
+    };
+
+export type InquiryTask = {
+  id: string;
+  product_id: string;
+  supplier_id: string;
+  subject: string;
+  body: string;
+  status: InquiryStatus;
+  channel: InquiryChannel;
+  approved_by: string | null;
+  approved_at: string | null;
+  sent_at: string | null;
+  reply_raw: string;
+  reply_imported_at: string | null;
+  extracted: {
+    quote_cny: number | null;
+    moq: number | null;
+    lead_days: number | null;
+    materials: string;
+    craft: string;
+    customization: string;
+    packaging: string;
+    logistics: string;
+  };
+  created_at: string;
+  updated_at: string;
+};
+
+export type Customer = {
+  customer_id: string;
+  name: string;
+  whatsapp: string;
+  email: string;
+  etsy_shop_url: string;
+  main_categories: ProductCategoryTag[];
+  product_needs: string;
+  stage: CooperationStage;
+  tags: string[];
+  source: LeadSource;
+  first_contact_at: string;
+  last_contact_at: string;
+  next_follow_up_at: string | null;
+  marketing_consent: boolean;
+  unsubscribed: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CommunicationLog = {
+  id: string;
+  customer_id: string;
+  channel: "WhatsApp" | "Email" | "其他";
+  summary: string;
+  at: string;
+  operator: string;
+};
+
+export type CatalogPush = {
+  id: string;
+  customer_id: string;
+  product_ids: string[];
+  channel: "WhatsApp" | "Email";
+  sent_at: string;
+  feedback: string;
+  operator: string;
+  consent_checked: boolean;
+};
+
+export type AdAsset = {
+  id: string;
+  platform: "Facebook" | "Etsy合作";
+  title: string;
+  category: ProductCategoryTag;
+  product_ids: string[];
+  version: string;
+  brief: string;
+  campaign: string;
+  source: string;
+  status: "草稿" | "待审" | "可用" | "停用";
+  created_at: string;
+  updated_at: string;
+};
+
+export type Lead = {
+  id: string;
+  name: string;
+  contact: string;
+  channel: LeadSource;
+  campaign: string;
+  message: string;
+  customer_id: string | null;
+  created_at: string;
+};
+
+export type SearchBookmark = {
+  id: string;
+  keyword: string;
+  category: ProductCategoryTag;
+  notes: string;
+  created_at: string;
+};
+
+export type AuditLog = {
+  id: string;
+  at: string;
+  actor: string;
+  action: AuditAction;
+  entity: string;
+  entity_id: string;
+  detail: string;
+};
+
+export type HubSettings = {
+  brand: string;
+  operator_name: string;
+  fx_cny_to_usd: number;
+  require_inquiry_approval: boolean;
+  require_marketing_consent: boolean;
+  hide_internal_cost_in_partner_catalog: boolean;
+};
+
+export type HubState = {
+  version: 1;
+  settings: HubSettings;
+  suppliers: Supplier[];
+  products: HubProduct[];
+  costs: CostBreakdown[];
+  inquiries: InquiryTask[];
+  customers: Customer[];
+  communications: CommunicationLog[];
+  pushes: CatalogPush[];
+  ads: AdAsset[];
+  leads: Lead[];
+  searches: SearchBookmark[];
+  audit: AuditLog[];
+};

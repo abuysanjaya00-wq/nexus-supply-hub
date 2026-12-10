@@ -5,6 +5,12 @@ const PUBLIC_PATHS = new Set(["/", "/login"]);
 
 function isPublicPath(pathname: string) {
   if (PUBLIC_PATHS.has(pathname)) return true;
+  if (pathname === "/workbench" || pathname.startsWith("/workbench/")) {
+    return true;
+  }
+  if (pathname === "/hub" || pathname.startsWith("/hub/")) {
+    return true;
+  }
   return false;
 }
 

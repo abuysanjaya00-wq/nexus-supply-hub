@@ -14,9 +14,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "AI Etsy Listing Draft",
+  title: "ChinaSupply Hub · 中国供应链与 Etsy 合作平台",
   description:
-    "Edit and save Etsy listing drafts — title, description, tags, materials, personalization, price, and category.",
+    "市场发现、1688 供应链开发、AI 询盘审核、核价图册、广告获客与同意后的目录推送。",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
