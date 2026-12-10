@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   revokeCatalogGrantAction,
   setCatalogPublishStatusAction,
@@ -98,27 +98,25 @@ export default function AdminCatalogClient() {
     <div className="hub-panel">
       <PageHeader
         title="合作产品目录 · 管理端"
-        lede="对外卖家请用 /partner/catalog（服务端会话）。审批闸门在 /api/hub/admin/*。Product_ID 与业务库共用。"
+        lede="服务端登录已移除。当前审批/授权写在浏览器 localStorage，卖家预览请用 /seller（本地演示）。Product_ID 与业务库共用。"
         action={
           <Link
-            href="/partner/catalog"
+            href="/seller"
             className="hub-btn hub-link-btn"
             target="_blank"
           >
-            打开卖家目录(服务端)
+            打开卖家目录(本地演示)
           </Link>
         }
       />
 
       <div className="hub-warn-banner" role="alert">
-        <strong>服务端审批闸门已上线</strong>
+        <strong>服务端登录系统已移除</strong>
         <p>
-          真正上架/授权以服务端 <code>.data</code> store 为准。localStorage 篡改
-          approved 不会改变 API 结果。TEST：admin@test.local / TestAdmin!234
+          本页不再提供服务端 Session / Cookie 登录。权限与审批目前仅作用于本机
+          localStorage，不得描述为真实服务端 RBAC 或生产可用登录。
         </p>
       </div>
-
-      <ServerAuthPanel />
 
       <div className="hub-btn-row" style={{ marginBottom: "1rem" }}>
         {(
@@ -889,112 +887,6 @@ function QuotesPanel({
       )}
     </section>
   );
-}
-
-function ServerAuthPanel() {
-  const [email, setEmail] = useState("admin@test.local");
-  const [password, setPassword] = useState("TestAdmin!234");
-  const [me, setMe] = useState<string>("未登录服务端会话");
-  const [msg, setMsg] = useState("");
-
-  async function refreshMe() {
-    const res = await fetch("/api/hub/auth/me");
-    const data = await res.json();
-    setMe(
-      res.ok
-        ? `${data.user.email} · ${data.user.role}`
-        : "未登录服务端会话",
-    );
-  }
-
-  useEffect(() => {
-    void refreshMe();
-  }, []);
-
-  return (
-    <section className="hub-block hub-form" style={{ marginBottom: "1rem" }}>
-      <h2 className="hub-block-title">服务端登录（ADMIN 审批用）</h2>
-      <p className="hub-muted">当前：{me}</p>
-      <div className="hub-grid-2">
-        <label className="hub-field">
-          <span>Email</span>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label className="hub-field">
-          <span>Password</span>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-      </div>
-      <div className="hub-btn-row">
-        <button
-          type="button"
-          className="hub-btn"
-          onClick={async () => {
-            const res = await fetch("/api/hub/auth/login", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, password }),
-            });
-            const data = await res.json();
-            setMsg(res.ok ? "服务端登录成功" : data.error);
-            await refreshMe();
-          }}
-        >
-          服务端登录
-        </button>
-        <button
-          type="button"
-          className="hub-btn hub-btn-ghost"
-          onClick={async () => {
-            await fetch("/api/hub/auth/logout", { method: "POST" });
-            setMsg("已退出服务端会话");
-            await refreshMe();
-          }}
-        >
-          退出
-        </button>
-        <button
-          type="button"
-          className="hub-btn hub-btn-ghost"
-          onClick={async () => {
-            const res = await fetch("/api/hub/admin/catalog/status", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ids: selectedSafe(),
-                status: "已上架",
-              }),
-            });
-            const data = await res.json();
-            setMsg(
-              res.ok
-                ? `服务端上架 updated=${data.updated} errors=${(data.errors || []).join(",")}`
-                : data.error,
-            );
-          }}
-        >
-          服务端批量上架(勾选)
-        </button>
-      </div>
-      {msg ? <p className="hub-toast">{msg}</p> : null}
-    </section>
-  );
-}
-
-function selectedSafe(): string[] {
-  if (typeof document === "undefined") return [];
-  return Array.from(
-    document.querySelectorAll<HTMLInputElement>(
-      'table.hub-table tbody input[type="checkbox"]:checked',
-    ),
-  ).map((el) => {
-    const row = el.closest("tr");
-    return row?.querySelector(".mono")?.textContent?.trim() || "";
-  }).filter(Boolean);
 }
 
 function DownloadsPanel() {
