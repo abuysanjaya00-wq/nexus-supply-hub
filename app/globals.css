@@ -449,10 +449,13 @@ body {
   flex-direction: column;
   gap: 1.25rem;
   height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
   padding: 1.35rem 1rem 1.1rem;
   border-right: 1px solid var(--wb-line);
-  background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(14px);
+  /* Opaque: avoid backdrop-filter compositing bleed from main charts */
+  background: #f7faf8;
+  isolation: isolate;
   z-index: 30;
 }
 
@@ -542,11 +545,13 @@ body {
 
 .wb-sidebar-foot {
   margin-top: auto;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--wb-line);
+  background: #f7faf8;
 }
 
 .wb-foot-link {
@@ -564,9 +569,13 @@ body {
 }
 
 .wb-main {
+  position: relative;
+  z-index: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  background: transparent;
+  isolation: isolate;
 }
 
 .wb-topbar {
@@ -579,8 +588,7 @@ body {
   min-height: 3.5rem;
   padding: 0.75rem 1.25rem;
   border-bottom: 1px solid var(--wb-line);
-  background: rgba(243, 246, 244, 0.82);
-  backdrop-filter: blur(12px);
+  background: #f3f6f4;
 }
 
 .wb-menu-btn {
@@ -1282,10 +1290,12 @@ body {
   flex-direction: column;
   gap: 1rem;
   height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
   padding: 1.2rem 0.9rem 1rem;
   border-right: 1px solid var(--hub-line);
-  background: rgba(255, 255, 255, 0.62);
-  backdrop-filter: blur(14px);
+  background: #f7faf8;
+  isolation: isolate;
 }
 .hub-brand {
   display: flex;
@@ -1345,11 +1355,13 @@ body {
 }
 .hub-sidebar-foot {
   margin-top: auto;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
   border-top: 1px solid var(--hub-line);
   padding-top: 0.7rem;
+  background: #f7faf8;
 }
 .hub-foot-link {
   padding: 0.4rem 0.65rem;
@@ -1370,8 +1382,7 @@ body {
   min-height: 3.4rem;
   padding: 0.7rem 1.15rem;
   border-bottom: 1px solid var(--hub-line);
-  background: rgba(242, 246, 244, 0.86);
-  backdrop-filter: blur(12px);
+  background: #f2f6f4;
 }
 .hub-menu-btn {
   display: none;
