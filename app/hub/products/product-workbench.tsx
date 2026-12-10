@@ -17,6 +17,7 @@ import {
   PRODUCT_LIFECYCLE_STATUSES,
   statusTone,
 } from "../ui";
+import ProductImageForm from "./product-image-form";
 
 export default function ProductWorkbench({
   products,
@@ -223,6 +224,21 @@ export default function ProductWorkbench({
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section className="hub-block hub-stack">
+        <h2 className="hub-block-title">产品图片关联</h2>
+        <p className="hub-muted">
+          无图床上传 API；通过 URL 关联。AI 生成图必须勾选标记。
+        </p>
+        {products.slice(0, 8).map((p) => (
+          <article key={`img-${p.id}`} className="hub-block">
+            <strong>
+              {p.name_cn} · {p.sku}
+            </strong>
+            <ProductImageForm product={p} />
+          </article>
+        ))}
       </section>
 
       {message ? <p className="hub-toast">{message}</p> : null}

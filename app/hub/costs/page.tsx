@@ -47,6 +47,12 @@ export default function CostsPage() {
                   </Badge>
                 </div>
 
+                {cost?.purchase_cost_cny == null ? (
+                  <p className="hub-meta">
+                    采购价：<Badge tone="warn">待核实</Badge>
+                  </p>
+                ) : null}
+
                 {!result.complete ? (
                   <div className="hub-warn-banner" role="alert">
                     <strong>成本数据不完整</strong>

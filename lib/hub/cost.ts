@@ -1,6 +1,12 @@
 import type { CostBreakdown, CostComputation } from "@/lib/hub/types";
 
-const LABELS: Record<keyof Omit<CostBreakdown, "product_id" | "currency_note" | "updated_at">, string> = {
+const LABELS: Record<
+  keyof Omit<
+    CostBreakdown,
+    "product_id" | "currency_note" | "updated_at" | "purchase_cost_history"
+  >,
+  string
+> = {
   purchase_cost_cny: "产品采购成本",
   domestic_shipping_cny: "国内运输",
   packaging_cny: "包装成本",

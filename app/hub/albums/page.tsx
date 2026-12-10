@@ -18,7 +18,7 @@ export default function AlbumsPage() {
     <div className="hub-panel">
       <PageHeader
         title="09 产品图册"
-        lede="展示已核价 / 已自测 / 可上架产品的工艺、材料与包装说明。内部采购链接不出现在图册中。"
+        lede="展示已核价 / 已自测 / 可上架产品的工艺、材料与包装说明。内部采购链接不出现在图册中。AI 生成图会明确标记。"
       />
 
       {products.length === 0 ? (
@@ -27,10 +27,22 @@ export default function AlbumsPage() {
         <section className="hub-card-grid">
           {products.map((product) => (
             <article key={product.id} className="hub-album-card">
-              <div className="hub-album-media" aria-hidden>
-                <span className="hub-album-placeholder">
-                  {product.category}
-                </span>
+              <div className="hub-album-media" aria-hidden={!product.image_url}>
+                {product.image_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={product.image_url}
+                    alt=""
+                    className="hub-album-img"
+                  />
+                ) : (
+                  <span className="hub-album-placeholder">
+                    {product.category}
+                  </span>
+                )}
+                {product.image_ai_generated ? (
+                  <span className="hub-album-ai-tag">AI 生成</span>
+                ) : null}
               </div>
               <div className="hub-album-body">
                 <div className="hub-row-between">
@@ -40,6 +52,7 @@ export default function AlbumsPage() {
                 <p className="hub-muted">{product.name_en}</p>
                 <p className="hub-meta">
                   {product.sku} · {product.category}
+                  {!product.image_url ? " · 图片待核实" : ""}
                 </p>
                 <dl className="hub-dl">
                   <div>

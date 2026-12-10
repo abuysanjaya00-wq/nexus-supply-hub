@@ -82,7 +82,7 @@ export default function SupplierForm({
             verified: form.verified,
           });
           if (!res.ok) {
-            setMessage("保存失败");
+            setMessage("error" in res ? res.error : "保存失败");
             return;
           }
           setMessage(editing ? "供应商已更新" : "供应商已创建");
@@ -192,11 +192,12 @@ export default function SupplierForm({
         </label>
       </div>
       <label className="hub-field">
-        <span>备注</span>
+        <span>备注 / 工厂证据</span>
         <textarea
           rows={3}
           value={form.notes}
           onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+          placeholder="勾选「已核实」前须填写工厂地址、实地照片说明或合规证据…"
         />
       </label>
       <label className="hub-check">
@@ -207,7 +208,7 @@ export default function SupplierForm({
             setForm((f) => ({ ...f, verified: e.target.checked }))
           }
         />
-        已核实供应商
+        已核实工厂（无证据不得勾选）
       </label>
       <button type="submit" className="hub-btn" disabled={pending}>
         {pending ? "保存中…" : editing ? "更新供应商" : "创建供应商"}

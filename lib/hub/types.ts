@@ -90,6 +90,8 @@ export type HubProduct = {
   /** Internal only — never expose in partner catalog */
   purchase_link_internal: string;
   image_url: string;
+  /** AI-generated imagery must be labeled in UI */
+  image_ai_generated?: boolean;
   materials: string;
   customization: string;
   packaging: string;
@@ -111,6 +113,12 @@ export type CostBreakdown = {
   china_supply_margin_pct: number | null;
   target_retail_usd: number | null;
   currency_note: string;
+  /** Prior purchase quotes retained when value changes */
+  purchase_cost_history?: Array<{
+    value_cny: number;
+    at: string;
+    source: string;
+  }>;
   updated_at: string;
 };
 

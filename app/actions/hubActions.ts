@@ -5,11 +5,13 @@ import { newId } from "@/lib/hub/ids";
 import {
   getOrSeedHubState,
   resetHubLocalStorage,
+  saveHubStateToLocalStorage,
   updateLocalHubState,
 } from "@/lib/hub/browser-store";
 import type {
   CostBreakdown,
   HubProduct,
+  HubState,
   InquiryChannel,
   ProductCategoryTag,
   ProductLifecycleStatus,
@@ -56,21 +58,52 @@ export async function addSearchBookmarkAction(input: {
 }
 
 export async function upsertSupplierAction(input: Partial<Supplier> & { name: string }) {
+  const name = input.name.trim();
+  if (!name) return { ok: false as const, error: "供应商名称不能为空" };
+
+  // 无工厂证据不得标记为已核实/工厂
+  const wantsVerified = Boolean(input.verified);
+  const evidence = (input.notes ?? "").trim();
+  if (wantsVerified && evidence.length < 8) {
+    return {
+      ok: false as const,
+      error: "标记「已核实」前须在备注中填写工厂/实地证据说明（不少于 8 字）",
+    };
+  }
+
+  if (!input.id) {
+    const snap = getOrSeedHubState();
+    const dup = snap.suppliers.find(
+      (s) => s.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (dup) {
+      return {
+        ok: false as const,
+        error: `重复导入：已存在同名供应商「${dup.name}」（${dup.id}），原数据未覆盖`,
+        duplicate_id: dup.id,
+      };
+    }
+  }
+
+  let savedId = input.id || "";
   updateLocalHubState(
     (state) => {
       const id = input.id || newId("sup");
+      savedId = id;
       const existing = state.suppliers.find((s) => s.id === id);
       const now = new Date().toISOString();
       if (existing) {
         Object.assign(existing, {
           ...input,
           id,
+          name,
+          verified: wantsVerified,
           updated_at: now,
         });
       } else {
         state.suppliers.unshift({
           id,
-          name: input.name,
+          name,
           contact: input.contact ?? "",
           wechat: input.wechat ?? "",
           phone: input.phone ?? "",
@@ -81,7 +114,7 @@ export async function upsertSupplierAction(input: Partial<Supplier> & { name: st
           moq_typical: input.moq_typical ?? 50,
           lead_days_typical: input.lead_days_typical ?? 14,
           notes: input.notes ?? "",
-          verified: Boolean(input.verified),
+          verified: wantsVerified,
           created_at: now,
           updated_at: now,
         });
@@ -91,11 +124,11 @@ export async function upsertSupplierAction(input: Partial<Supplier> & { name: st
       actor: "供应链运营",
       action: input.id ? "update" : "create",
       entity: "supplier",
-      entity_id: input.id || input.name,
-      detail: `保存供应商 ${input.name}`,
+      entity_id: savedId || name,
+      detail: `保存供应商 ${name}`,
     },
   );
-  return { ok: true as const };
+  return { ok: true as const, id: savedId };
 }
 
 export async function createBatchInquiriesAction(input: {
@@ -290,7 +323,7 @@ export async function promoteInquiryToCatalogAction(id: string) {
       if (row.extracted.packaging) product.packaging = row.extracted.packaging;
       product.status = "待核实";
       product.updated_at = new Date().toISOString();
-      supplier.verified = true;
+      // 入库不等于工厂核实：无证据不得自动标记 verified
       supplier.updated_at = product.updated_at;
       if (row.extracted.quote_cny !== null) {
         let cost = state.costs.find((c) => c.product_id === product.id);
@@ -307,11 +340,37 @@ export async function promoteInquiryToCatalogAction(id: string) {
             china_supply_margin_pct: null,
             target_retail_usd: null,
             currency_note: "由询盘回复导入采购价，其余字段待补",
+            purchase_cost_history: [
+              {
+                value_cny: row.extracted.quote_cny,
+                at: product.updated_at,
+                source: `inquiry:${row.id}`,
+              },
+            ],
             updated_at: product.updated_at,
           };
           state.costs.push(cost);
         } else {
+          const prev = cost.purchase_cost_cny;
+          if (prev !== null && prev !== row.extracted.quote_cny) {
+            cost.purchase_cost_history = [
+              ...(cost.purchase_cost_history ?? []),
+              {
+                value_cny: prev,
+                at: product.updated_at,
+                source: "pre-inquiry-overwrite",
+              },
+            ];
+          }
           cost.purchase_cost_cny = row.extracted.quote_cny;
+          cost.purchase_cost_history = [
+            ...(cost.purchase_cost_history ?? []),
+            {
+              value_cny: row.extracted.quote_cny,
+              at: product.updated_at,
+              source: `inquiry:${row.id}`,
+            },
+          ];
           cost.updated_at = product.updated_at;
         }
       }
@@ -390,10 +449,31 @@ export async function approvePartnerCatalogAction(input: {
 }
 
 export async function saveCostAction(input: CostBreakdown) {
+  let detail = "更新成本字段";
   updateLocalHubState(
     (state) => {
       const idx = state.costs.findIndex((c) => c.product_id === input.product_id);
-      const next = { ...input, updated_at: new Date().toISOString() };
+      const now = new Date().toISOString();
+      const prev = idx >= 0 ? state.costs[idx] : null;
+      const history = [...(prev?.purchase_cost_history ?? [])];
+      if (
+        prev &&
+        prev.purchase_cost_cny !== null &&
+        input.purchase_cost_cny !== null &&
+        prev.purchase_cost_cny !== input.purchase_cost_cny
+      ) {
+        history.push({
+          value_cny: prev.purchase_cost_cny,
+          at: now,
+          source: "manual-edit-previous",
+        });
+        detail = `采购价 ${prev.purchase_cost_cny} → ${input.purchase_cost_cny}（保留原值记录）`;
+      }
+      const next: CostBreakdown = {
+        ...input,
+        purchase_cost_history: history,
+        updated_at: now,
+      };
       if (idx >= 0) state.costs[idx] = next;
       else state.costs.push(next);
     },
@@ -402,7 +482,7 @@ export async function saveCostAction(input: CostBreakdown) {
       action: "update",
       entity: "cost",
       entity_id: input.product_id,
-      detail: "更新成本字段",
+      detail,
     },
   );
   return { ok: true as const };
@@ -416,6 +496,16 @@ export async function createProductAction(input: {
 }) {
   const name_cn = input.name_cn.trim();
   if (!name_cn) return { ok: false as const, error: "中文名必填" };
+  const snap = getOrSeedHubState();
+  const dup = snap.products.find(
+    (p) => p.name_cn.trim().toLowerCase() === name_cn.toLowerCase(),
+  );
+  if (dup) {
+    return {
+      ok: false as const,
+      error: `重复导入：已存在同名产品「${dup.name_cn}」（${dup.id}），原数据未覆盖`,
+    };
+  }
   let id = "";
   updateLocalHubState(
     (state) => {
@@ -433,6 +523,7 @@ export async function createProductAction(input: {
         source_1688_url: "",
         purchase_link_internal: "",
         image_url: "",
+        image_ai_generated: false,
         materials: "",
         customization: "",
         packaging: "",
@@ -452,6 +543,87 @@ export async function createProductAction(input: {
     },
   );
   return { ok: true as const, id };
+}
+
+export async function updateProductImageAction(input: {
+  id: string;
+  image_url: string;
+  image_ai_generated: boolean;
+}) {
+  updateLocalHubState(
+    (state) => {
+      const product = state.products.find((p) => p.id === input.id);
+      if (!product) throw new Error("产品不存在");
+      product.image_url = input.image_url.trim();
+      product.image_ai_generated = Boolean(input.image_ai_generated);
+      product.updated_at = new Date().toISOString();
+    },
+    {
+      actor: "供应链运营",
+      action: "update",
+      entity: "product_image",
+      entity_id: input.id,
+      detail: input.image_ai_generated
+        ? "更新产品图片（已标记 AI 生成）"
+        : "更新产品图片（实拍/非 AI）",
+    },
+  );
+  return { ok: true as const };
+}
+
+/** Replace entire hub state from a JSON backup (local only). */
+export function importHubBackupAction(raw: string) {
+  let parsed: HubState;
+  try {
+    parsed = JSON.parse(raw) as HubState;
+  } catch {
+    return { ok: false as const, error: "JSON 解析失败" };
+  }
+  if (parsed?.version !== 1 || !Array.isArray(parsed.products)) {
+    return { ok: false as const, error: "备份格式无效（需要 version:1 HubState）" };
+  }
+  saveHubStateToLocalStorage(parsed);
+  return { ok: true as const };
+}
+
+export function exportHubBackupJson(): string {
+  return JSON.stringify(getOrSeedHubState(), null, 2);
+}
+
+export function exportProductsCsv(): string {
+  const state = getOrSeedHubState();
+  const header = [
+    "id",
+    "sku",
+    "name_cn",
+    "name_en",
+    "category",
+    "status",
+    "image_url",
+    "image_ai_generated",
+    "approved_for_partner_catalog",
+  ];
+  const escape = (v: string | boolean) => {
+    const s = String(v);
+    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const rows = state.products.map((p) =>
+    [
+      p.id,
+      p.sku,
+      p.name_cn,
+      p.name_en,
+      p.category,
+      p.status,
+      p.image_url,
+      Boolean(p.image_ai_generated),
+      p.approved_for_partner_catalog,
+    ]
+      .map(escape)
+      .join(","),
+  );
+  return [header.join(","), ...rows].join("\n");
 }
 
 export async function convertLeadToCustomerAction(leadId: string) {
