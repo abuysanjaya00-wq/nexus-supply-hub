@@ -1,5 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { normalizeHubState } from "@/lib/hub/browser-store";
 import { createSeedState } from "@/lib/hub/seed";
 import type { AuditLog, HubState } from "@/lib/hub/types";
 import { appendAudit } from "@/lib/hub/audit";
@@ -18,13 +19,13 @@ async function ensureStore(): Promise<HubState> {
     const raw = await fs.readFile(STORE_PATH, "utf8");
     const parsed = JSON.parse(raw) as HubState;
     if (parsed?.version !== 1) {
-      const seed = createSeedState();
+      const seed = normalizeHubState(createSeedState());
       await fs.writeFile(STORE_PATH, JSON.stringify(seed, null, 2), "utf8");
       return seed;
     }
-    return parsed;
+    return normalizeHubState(parsed);
   } catch {
-    const seed = createSeedState();
+    const seed = normalizeHubState(createSeedState());
     await fs.writeFile(STORE_PATH, JSON.stringify(seed, null, 2), "utf8");
     return seed;
   }

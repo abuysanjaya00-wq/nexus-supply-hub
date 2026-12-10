@@ -55,7 +55,8 @@ export const HUB_NAV: HubNavGroup[] = [
       { href: "/hub/costs", label: "成本利润" },
       { href: "/hub/albums", label: "产品图册" },
       { href: "/hub/partner-catalog", label: "合作产品目录" },
-      { href: "/seller", label: "卖家目录(Seller)" },
+      { href: "/partner/catalog", label: "卖家目录(服务端)" },
+      { href: "/seller", label: "卖家目录(本地演示)" },
     ],
   },
   {
