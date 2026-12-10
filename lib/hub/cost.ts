@@ -73,6 +73,7 @@ function round2(n: number) {
 export function partnerSafeProduct<T extends { purchase_link_internal?: string }>(
   product: T,
 ): Omit<T, "purchase_link_internal"> {
-  const { purchase_link_internal: _hidden, ...rest } = product;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { purchase_link_internal, ...rest } = product;
   return rest;
 }
