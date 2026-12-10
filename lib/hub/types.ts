@@ -57,7 +57,8 @@ export type AuditAction =
   | "import"
   | "push"
   | "status_change"
-  | "consent_change";
+  | "consent_change"
+  | "delete";
 
 export type Supplier = {
   id: string;
@@ -249,6 +250,23 @@ export type AuditLog = {
   detail: string;
 };
 
+export type EvidenceEntityType = "product" | "supplier" | "inquiry" | "quote";
+export type EvidenceStatus = "待审" | "已通过" | "已驳回";
+
+/** Field-bound compliance evidence (local; not external storage). */
+export type EvidenceRecord = {
+  id: string;
+  entity_type: EvidenceEntityType;
+  entity_id: string;
+  field: string;
+  note: string;
+  status: EvidenceStatus;
+  expires_at: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+};
+
 export type HubSettings = {
   brand: string;
   operator_name: string;
@@ -271,5 +289,6 @@ export type HubState = {
   ads: AdAsset[];
   leads: Lead[];
   searches: SearchBookmark[];
+  evidences: EvidenceRecord[];
   audit: AuditLog[];
 };

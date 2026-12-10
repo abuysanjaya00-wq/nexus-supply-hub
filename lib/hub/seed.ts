@@ -427,6 +427,7 @@ export function createSeedState(): HubState {
         created_at: now,
       },
     ],
+    evidences: [],
     audit: [
       {
         id: "aud-1",

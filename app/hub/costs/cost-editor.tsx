@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { saveCostAction } from "@/app/actions/hubActions";
+import { getHubSnapshot, saveCostAction } from "@/app/actions/hubActions";
 import type { CostBreakdown } from "@/lib/hub/types";
 
 const FIELDS: Array<{
@@ -71,6 +71,10 @@ export default function CostEditor({
             ...form,
             product_id: productId,
           });
+          const latest = getHubSnapshot().costs.find(
+            (c) => c.product_id === productId,
+          );
+          if (latest) setForm({ ...latest });
           setMessage("成本已保存");
         });
       }}

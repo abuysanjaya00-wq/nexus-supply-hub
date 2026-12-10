@@ -1,15 +1,19 @@
 import { draftInquiryBody, extractQuoteFromReply } from "@/lib/hub/inquiry";
 import { canPushMarketing, matchProductsForCustomer } from "@/lib/hub/matching";
+import { exportPartnerCatalogCsvRows } from "@/lib/hub/cost";
 import { appendAudit } from "@/lib/hub/audit";
 import { newId } from "@/lib/hub/ids";
 import {
   getOrSeedHubState,
+  normalizeHubState,
   resetHubLocalStorage,
   saveHubStateToLocalStorage,
   updateLocalHubState,
 } from "@/lib/hub/browser-store";
 import type {
   CostBreakdown,
+  EvidenceEntityType,
+  EvidenceStatus,
   HubProduct,
   HubState,
   InquiryChannel,
@@ -63,12 +67,35 @@ export async function upsertSupplierAction(input: Partial<Supplier> & { name: st
 
   // 无工厂证据不得标记为已核实/工厂
   const wantsVerified = Boolean(input.verified);
-  const evidence = (input.notes ?? "").trim();
-  if (wantsVerified && evidence.length < 8) {
+  const evidenceNote = (input.notes ?? "").trim();
+  if (wantsVerified && evidenceNote.length < 8) {
     return {
       ok: false as const,
       error: "标记「已核实」前须在备注中填写工厂/实地证据说明（不少于 8 字）",
     };
+  }
+  if (wantsVerified) {
+    const snap = getOrSeedHubState();
+    const entityId = input.id;
+    const hasPassed = snap.evidences.some(
+      (e) =>
+        e.entity_type === "supplier" &&
+        (entityId ? e.entity_id === entityId : false) &&
+        e.status === "已通过",
+    );
+    // 新建时尚无 id：允许先保存未核实；已有 id 必须有已通过证据
+    if (entityId && !hasPassed) {
+      return {
+        ok: false as const,
+        error: "标记「已核实」前须在证据审核中通过至少一条供应商证据",
+      };
+    }
+    if (!entityId) {
+      return {
+        ok: false as const,
+        error: "请先创建供应商并提交证据审核通过后，再标记已核实",
+      };
+    }
   }
 
   if (!input.id) {
@@ -582,7 +609,7 @@ export function importHubBackupAction(raw: string) {
   if (parsed?.version !== 1 || !Array.isArray(parsed.products)) {
     return { ok: false as const, error: "备份格式无效（需要 version:1 HubState）" };
   }
-  saveHubStateToLocalStorage(parsed);
+  saveHubStateToLocalStorage(normalizeHubState(parsed));
   return { ok: true as const };
 }
 
@@ -590,6 +617,13 @@ export function exportHubBackupJson(): string {
   return JSON.stringify(getOrSeedHubState(), null, 2);
 }
 
+function csvEscape(v: string | boolean) {
+  const s = String(v);
+  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+/** Internal/admin product CSV — includes approval flag; may include unapproved rows. */
 export function exportProductsCsv(): string {
   const state = getOrSeedHubState();
   const header = [
@@ -603,11 +637,6 @@ export function exportProductsCsv(): string {
     "image_ai_generated",
     "approved_for_partner_catalog",
   ];
-  const escape = (v: string | boolean) => {
-    const s = String(v);
-    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-    return s;
-  };
   const rows = state.products.map((p) =>
     [
       p.id,
@@ -620,10 +649,224 @@ export function exportProductsCsv(): string {
       Boolean(p.image_ai_generated),
       p.approved_for_partner_catalog,
     ]
-      .map(escape)
+      .map(csvEscape)
       .join(","),
   );
   return [header.join(","), ...rows].join("\n");
+}
+
+/** Partner-facing CSV: approved products only; no purchase links. */
+export function exportPartnerCatalogCsv(): string {
+  return exportPartnerCatalogCsvRows(getOrSeedHubState().products);
+}
+
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQ) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQ = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === ",") {
+      out.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+/**
+ * Import products from CSV. Duplicate name_cn / id rows are skipped (no overwrite).
+ * Missing name_cn rows are rejected. Does not auto-approve partner catalog.
+ */
+export function importProductsCsvAction(raw: string) {
+  const text = raw.replace(/^\uFEFF/, "").trim();
+  if (!text) return { ok: false as const, error: "CSV 为空" };
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) {
+    return { ok: false as const, error: "CSV 至少需要表头与一行数据" };
+  }
+  const header = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
+  const idx = (name: string) => header.indexOf(name);
+  const nameIdx = idx("name_cn");
+  if (nameIdx < 0) {
+    return { ok: false as const, error: "缺少必填列 name_cn" };
+  }
+  let created = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+  updateLocalHubState(
+    (state) => {
+      for (let r = 1; r < lines.length; r++) {
+        const cols = parseCsvLine(lines[r]);
+        const name_cn = (cols[nameIdx] ?? "").trim();
+        if (!name_cn) {
+          errors.push(`第 ${r + 1} 行缺少 name_cn`);
+          skipped += 1;
+          continue;
+        }
+        const idCol = idx("id") >= 0 ? (cols[idx("id")] ?? "").trim() : "";
+        if (idCol && state.products.some((p) => p.id === idCol)) {
+          skipped += 1;
+          continue;
+        }
+        if (
+          state.products.some(
+            (p) => p.name_cn.trim().toLowerCase() === name_cn.toLowerCase(),
+          )
+        ) {
+          skipped += 1;
+          continue;
+        }
+        const categoryRaw =
+          idx("category") >= 0 ? (cols[idx("category")] ?? "").trim() : "Other";
+        const category = (
+          [
+            "Wedding",
+            "Home Decor",
+            "Pet Memorial",
+            "Jewelry",
+            "Baby",
+            "Wood Craft",
+            "Other",
+          ].includes(categoryRaw)
+            ? categoryRaw
+            : "Other"
+        ) as ProductCategoryTag;
+        const now = new Date().toISOString();
+        const id = idCol || newId("prd");
+        state.products.unshift({
+          id,
+          sku:
+            (idx("sku") >= 0 ? cols[idx("sku")]?.trim() : "") ||
+            `CSH-CSV-${Date.now().toString().slice(-4)}`,
+          name_cn,
+          name_en: idx("name_en") >= 0 ? (cols[idx("name_en")] ?? "").trim() : "",
+          category,
+          craft_notes: "",
+          status: "待研究",
+          supplier_ids: [],
+          source_1688_url: "",
+          purchase_link_internal: "",
+          image_url:
+            idx("image_url") >= 0 ? (cols[idx("image_url")] ?? "").trim() : "",
+          image_ai_generated: false,
+          materials: "",
+          customization: "",
+          packaging: "",
+          approved_for_partner_catalog: false,
+          verified_at: null,
+          created_at: now,
+          updated_at: now,
+        });
+        created += 1;
+      }
+    },
+    {
+      actor: "供应链运营",
+      action: "import",
+      entity: "product_csv",
+      entity_id: "batch",
+      detail: `CSV 导入产品：新建 ${created}，跳过 ${skipped}`,
+    },
+  );
+  return { ok: true as const, created, skipped, errors };
+}
+
+export async function createEvidenceAction(input: {
+  entity_type: EvidenceEntityType;
+  entity_id: string;
+  field: string;
+  note: string;
+  expires_at: string | null;
+}) {
+  const note = input.note.trim();
+  const field = input.field.trim();
+  const entity_id = input.entity_id.trim();
+  if (!entity_id || !field || note.length < 4) {
+    return { ok: false as const, error: "实体、字段与证据说明（≥4字）必填" };
+  }
+  let id = "";
+  updateLocalHubState(
+    (state) => {
+      id = newId("evd");
+      state.evidences.unshift({
+        id,
+        entity_type: input.entity_type,
+        entity_id,
+        field,
+        note,
+        status: "待审",
+        expires_at: input.expires_at || null,
+        created_at: new Date().toISOString(),
+        reviewed_at: null,
+        reviewed_by: null,
+      });
+    },
+    {
+      actor: "供应链运营",
+      action: "create",
+      entity: "evidence",
+      entity_id: id,
+      detail: `提交证据 ${input.entity_type}/${entity_id} · ${field}`,
+    },
+  );
+  return { ok: true as const, id };
+}
+
+export async function reviewEvidenceAction(input: {
+  id: string;
+  status: Extract<EvidenceStatus, "已通过" | "已驳回">;
+}) {
+  updateLocalHubState(
+    (state) => {
+      const row = state.evidences.find((e) => e.id === input.id);
+      if (!row) throw new Error("证据不存在");
+      row.status = input.status;
+      row.reviewed_at = new Date().toISOString();
+      row.reviewed_by = state.settings.operator_name;
+    },
+    {
+      actor: "供应链运营",
+      action: "approve",
+      entity: "evidence",
+      entity_id: input.id,
+      detail: `证据审核 → ${input.status}`,
+    },
+  );
+  return { ok: true as const };
+}
+
+export async function deleteProductAction(id: string) {
+  updateLocalHubState(
+    (state) => {
+      const before = state.products.length;
+      state.products = state.products.filter((p) => p.id !== id);
+      if (state.products.length === before) throw new Error("产品不存在");
+      state.costs = state.costs.filter((c) => c.product_id !== id);
+    },
+    {
+      actor: "供应链运营",
+      action: "delete",
+      entity: "product",
+      entity_id: id,
+      detail: `删除产品 ${id}`,
+    },
+  );
+  return { ok: true as const };
 }
 
 export async function convertLeadToCustomerAction(leadId: string) {

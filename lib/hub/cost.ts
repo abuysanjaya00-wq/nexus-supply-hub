@@ -76,10 +76,77 @@ function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
 
-export function partnerSafeProduct<T extends { purchase_link_internal?: string }>(
+/** Strip internal procurement fields before partner-facing views/exports. */
+export function partnerSafeProduct<
+  T extends {
+    purchase_link_internal?: string;
+    source_1688_url?: string;
+  },
+>(
   product: T,
-): Omit<T, "purchase_link_internal"> {
+): Omit<T, "purchase_link_internal" | "source_1688_url"> {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { purchase_link_internal, ...rest } = product;
+  const { purchase_link_internal, source_1688_url, ...rest } = product;
   return rest;
+}
+
+export function exportPartnerCatalogCsvRows(
+  products: Array<{
+    id: string;
+    sku: string;
+    name_cn: string;
+    name_en: string;
+    category: string;
+    status: string;
+    craft_notes: string;
+    materials: string;
+    customization: string;
+    packaging: string;
+    image_url: string;
+    image_ai_generated?: boolean;
+    approved_for_partner_catalog: boolean;
+    purchase_link_internal?: string;
+    source_1688_url?: string;
+  }>,
+): string {
+  const approved = products.filter((p) => p.approved_for_partner_catalog);
+  const header = [
+    "id",
+    "sku",
+    "name_cn",
+    "name_en",
+    "category",
+    "status",
+    "craft_notes",
+    "materials",
+    "customization",
+    "packaging",
+    "image_url",
+    "image_ai_generated",
+  ];
+  const escape = (v: string | boolean) => {
+    const s = String(v);
+    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const rows = approved.map((p) => {
+    const safe = partnerSafeProduct(p);
+    return [
+      safe.id,
+      safe.sku,
+      safe.name_cn,
+      safe.name_en,
+      safe.category,
+      safe.status,
+      safe.craft_notes,
+      safe.materials,
+      safe.customization,
+      safe.packaging,
+      safe.image_url,
+      Boolean(safe.image_ai_generated),
+    ]
+      .map(escape)
+      .join(",");
+  });
+  return [header.join(","), ...rows].join("\n");
 }
