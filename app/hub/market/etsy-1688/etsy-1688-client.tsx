@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import {
   getEtsyCategoryMeta,
@@ -7,7 +8,10 @@ import {
   getEtsyNode,
   searchEtsyCategories,
 } from "@/lib/etsy/catalog";
-import { generate1688Brief } from "@/lib/etsy/generate-brief";
+import {
+  BRIEF_MAX_CHARS,
+  generate1688Brief,
+} from "@/lib/etsy/generate-brief";
 import type { EtsyCategoryNode } from "@/lib/etsy/types";
 import { PageHeader, Badge } from "../../ui";
 
@@ -165,7 +169,9 @@ export default function Etsy1688Client() {
     }
     try {
       await navigator.clipboard.writeText(brief.text);
-      setCopyMsg("已复制到剪贴板");
+      setCopyMsg(
+        `已复制短指令（${brief.char_count}/${BRIEF_MAX_CHARS} 字）`,
+      );
     } catch {
       setCopyMsg("复制失败：浏览器未授权剪贴板");
     }
@@ -179,7 +185,7 @@ export default function Etsy1688Client() {
     <div className="hub-panel etsy-1688">
       <PageHeader
         title="Etsy 类目 · 1688 采购指令"
-        lede="选择完整 Etsy 类目后，自动生成对应的 1688 采购助手精简指令。数据为静态快照，非实时同步。"
+        lede={`按你选中的类目路径生成精准短指令（≤${BRIEF_MAX_CHARS} 字），不用父级模板词。过长会导致 1688 卡住或无法填入。末级类目更准。`}
       />
 
       <p className="hub-meta">
@@ -305,7 +311,7 @@ export default function Etsy1688Client() {
 
       <section className="hub-block etsy-brief-panel">
         <div className="hub-row-between">
-          <h2 className="hub-block-title">1688 采购指令</h2>
+          <h2 className="hub-block-title">1688 短采购指令</h2>
           <div className="hub-btn-row">
             <button
               type="button"
@@ -313,7 +319,7 @@ export default function Etsy1688Client() {
               disabled={!brief || pending}
               onClick={() => void copyBrief()}
             >
-              复制指令
+              复制短指令
             </button>
             <button
               type="button"
@@ -324,16 +330,32 @@ export default function Etsy1688Client() {
                 setCopyMsg("");
               }}
             >
-              重新生成
+              换一组关键词
             </button>
+            <Link href="/hub/sourcing/batch" className="hub-btn hub-btn-ghost">
+              下一步：粘贴约 20 条链接询盘
+            </Link>
           </div>
         </div>
         {copyMsg ? <p className="hub-toast">{copyMsg}</p> : null}
         {!selected ? (
           <p className="hub-muted">选择类目后自动生成。</p>
         ) : (
-          <pre className="etsy-brief-pre">{brief?.text}</pre>
+          <>
+            <p className="hub-meta">
+              字数 {brief?.char_count ?? 0}/{BRIEF_MAX_CHARS}
+              {brief && brief.char_count > BRIEF_MAX_CHARS
+                ? " · 已截断"
+                : " · 适合直接粘贴到 1688"}
+            </p>
+            <pre className="etsy-brief-pre etsy-brief-pre-short">
+              {brief?.text}
+            </pre>
+          </>
         )}
+        <p className="hub-muted">
+          用法：复制短指令 → 粘贴到 1688 采购助手 → 选出约 20 款 → 到「20链接批量询盘」粘贴链接。
+        </p>
       </section>
     </div>
   );

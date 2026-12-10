@@ -4,51 +4,30 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type Mode = "signin" | "signup";
-
 export default function LoginForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const title = mode === "signin" ? "登录工作室" : "创建账号";
   const submitLabel = useMemo(() => {
-    if (pending) return mode === "signin" ? "正在登录…" : "正在注册…";
-    return mode === "signin" ? "登录" : "注册";
-  }, [mode, pending]);
+    if (pending) return "正在登录…";
+    return "登录";
+  }, [pending]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     setError(null);
-    setMessage(null);
 
     try {
       const supabase = createClient();
-
-      if (mode === "signup") {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email,
-          password,
-        });
-        if (signUpError) throw signUpError;
-
-        if (!data.session) {
-          setMessage("注册成功。请查收确认邮件后再登录。");
-          setMode("signin");
-          return;
-        }
-      } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (signInError) throw signInError;
-      }
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (signInError) throw signInError;
 
       const destination =
         nextPath.startsWith("/") && !nextPath.startsWith("//")
@@ -69,42 +48,13 @@ export default function LoginForm({ nextPath }: { nextPath: string }) {
 
       <header className="listing-hero">
         <p className="listing-kicker">Nexus Supply</p>
-        <h1 className="listing-brand">{title}</h1>
+        <h1 className="listing-brand">登录工作室</h1>
         <p className="listing-lede">
-          使用邮箱和密码进入产品大厅。未登录无法访问供应链目录与 AI 铺货工具。
+          使用已开通的运营账号进入产品大厅。账号由管理员邀请创建，不开放自助注册。
         </p>
       </header>
 
       <form className="listing-form" onSubmit={handleSubmit}>
-        <div className="auth-mode-switch" role="tablist" aria-label="登录或注册">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "signin"}
-            className={`auth-mode-btn${mode === "signin" ? " is-active" : ""}`}
-            onClick={() => {
-              setMode("signin");
-              setError(null);
-              setMessage(null);
-            }}
-          >
-            登录
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "signup"}
-            className={`auth-mode-btn${mode === "signup" ? " is-active" : ""}`}
-            onClick={() => {
-              setMode("signup");
-              setError(null);
-              setMessage(null);
-            }}
-          >
-            注册
-          </button>
-        </div>
-
         <label className="listing-field">
           <span className="listing-field-label">邮箱</span>
           <input
@@ -125,9 +75,7 @@ export default function LoginForm({ nextPath }: { nextPath: string }) {
           <input
             type="password"
             name="password"
-            autoComplete={
-              mode === "signin" ? "current-password" : "new-password"
-            }
+            autoComplete="current-password"
             required
             minLength={6}
             value={password}
@@ -140,11 +88,6 @@ export default function LoginForm({ nextPath }: { nextPath: string }) {
         {error ? (
           <p className="listing-status is-error" role="alert">
             {error}
-          </p>
-        ) : null}
-        {message ? (
-          <p className="listing-status is-saved" role="status">
-            {message}
           </p>
         ) : null}
 

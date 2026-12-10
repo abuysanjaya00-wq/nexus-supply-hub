@@ -14,6 +14,8 @@ import {
   parseProductsByFilename,
   type SpreadsheetProductInput,
 } from "@/lib/spreadsheet-import";
+import { assertAiQuota } from "@/lib/ai-rate-limit";
+import { requireOperatorResult } from "@/lib/auth/operators";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 export type ActionResult<T> =
@@ -21,14 +23,6 @@ export type ActionResult<T> =
   | { ok: false; error: string };
 
 const UPSERT_CHUNK = 200;
-
-async function requireUser() {
-  const supabaseAuth = await createClient();
-  const {
-    data: { user },
-  } = await supabaseAuth.auth.getUser();
-  return user;
-}
 
 async function upsertProducts(
   rows: SpreadsheetProductInput[],
@@ -100,6 +94,9 @@ export async function generateListingAction(
   productId: string,
 ): Promise<ActionResult<AiListingResult>> {
   try {
+    const auth = await requireOperatorResult();
+    if (!auth.ok) return { ok: false, error: auth.error };
+    assertAiQuota(auth.user.id);
     const product = await getProductById(productId);
     if (!product) return { ok: false, error: "Product not found" };
     const data = await generateEtsyListing(product);
@@ -121,10 +118,8 @@ export async function importProductsSpreadsheetAction(
   formData: FormData,
 ): Promise<ActionResult<{ count: number; filename: string }>> {
   try {
-    const user = await requireUser();
-    if (!user) {
-      return { ok: false, error: "请先登录后再导入商品" };
-    }
+    const auth = await requireOperatorResult();
+    if (!auth.ok) return { ok: false, error: auth.error };
 
     const file = formData.get("file");
     if (!(file instanceof File)) {
@@ -174,10 +169,8 @@ export async function importProductsFromBufferAction(
   },
 ): Promise<ActionResult<{ count: number }>> {
   try {
-    const user = await requireUser();
-    if (!user) {
-      return { ok: false, error: "请先登录后再导入商品" };
-    }
+    const auth = await requireOperatorResult();
+    if (!auth.ok) return { ok: false, error: auth.error };
 
     if (!payload?.bytesBase64 || !payload?.filename) {
       return { ok: false, error: "缺少文件缓冲区或文件名" };
@@ -200,10 +193,8 @@ export async function importProductsCsvAction(
   csvText: string,
 ): Promise<ActionResult<{ count: number }>> {
   try {
-    const user = await requireUser();
-    if (!user) {
-      return { ok: false, error: "请先登录后再导入商品" };
-    }
+    const auth = await requireOperatorResult();
+    if (!auth.ok) return { ok: false, error: auth.error };
 
     const { parseProductsFromCsvText } = await import("@/lib/spreadsheet-import");
     const rows = parseProductsFromCsvText(csvText);

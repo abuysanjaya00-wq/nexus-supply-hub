@@ -82,6 +82,13 @@ export function normalizeHubState(state: HubState): HubState {
         catalog_status === "已暂停",
     };
   });
+  const customers = (state.customers ?? []).map((c) => ({
+    ...c,
+    country: c.country ?? "",
+    catalog_link_viewed: c.catalog_link_viewed ?? "",
+    survey_answers: c.survey_answers ?? "",
+  }));
+
   return {
     ...state,
     evidences: Array.isArray(state.evidences) ? state.evidences : [],
@@ -90,6 +97,7 @@ export function normalizeHubState(state: HubState): HubState {
     asset_downloads: Array.isArray(state.asset_downloads)
       ? state.asset_downloads
       : [],
+    customers,
     products,
     costs: (state.costs ?? []).map((c) => ({
       ...c,

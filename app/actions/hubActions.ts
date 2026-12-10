@@ -1017,14 +1017,17 @@ export async function convertLeadToCustomerAction(leadId: string) {
       state.customers.unshift({
         customer_id,
         name: lead.name,
-        whatsapp: isEmail ? "" : lead.contact,
-        email: isEmail ? lead.contact : "",
-        etsy_shop_url: "",
+        whatsapp: lead.whatsapp || (isEmail ? "" : lead.contact),
+        email: lead.email || (isEmail ? lead.contact : ""),
+        country: lead.country || "",
+        etsy_shop_url: lead.etsy_shop_url || "",
         main_categories: [],
         product_needs: lead.message,
         stage: "线索",
         tags: [],
         source: lead.channel,
+        catalog_link_viewed: lead.catalog_link || "",
+        survey_answers: lead.survey_raw || "",
         first_contact_at: now,
         last_contact_at: now,
         next_follow_up_at: null,
@@ -1238,4 +1241,339 @@ export async function createAdAssetAction(input: {
     },
   );
   return { ok: true as const };
+}
+
+/** Paste ~20 1688 URLs → create products + pending AI inquiry drafts (never auto-send). */
+export function import1688LinksAsInquiryBatchAction(input: {
+  raw: string;
+  category: ProductCategoryTag;
+  customization?: string;
+  max?: number;
+}) {
+  const max = Math.min(Math.max(input.max ?? 20, 1), 40);
+  const urls = Array.from(
+    new Set(
+      (input.raw.match(/https?:\/\/[^\s<>"']+/gi) || [])
+        .map((u) => u.replace(/[),.;]+$/, ""))
+        .filter((u) => /1688\.com|alibaba\.com/i.test(u)),
+    ),
+  ).slice(0, max);
+
+  if (!urls.length) {
+    return {
+      ok: false as const,
+      error:
+        "未识别到 1688/Alibaba 链接。请粘贴采购助手选出的商品链接（约 20 条）。",
+    };
+  }
+
+  let createdProducts = 0;
+  let createdInquiries = 0;
+  const productIds: string[] = [];
+
+  updateLocalHubState(
+    (state) => {
+      const supplier =
+        state.suppliers.find((s) => s.verified) || state.suppliers[0];
+      if (!supplier) throw new Error("请先至少创建一名供应商");
+
+      const now = new Date().toISOString();
+      urls.forEach((url, index) => {
+        const existing = state.products.find(
+          (p) => p.source_1688_url === url || p.purchase_link_internal === url,
+        );
+        let product = existing;
+        if (!product) {
+          const id = newId("prd");
+          product = {
+            id,
+            sku: `CSH-1688-${Date.now().toString(36).slice(-4)}-${index + 1}`,
+            name_cn: `1688候选 ${index + 1}`,
+            name_en: `1688 candidate ${index + 1}`,
+            category: input.category,
+            craft_notes: "由采购助手链接导入，待询盘核实。",
+            status: "询盘中",
+            supplier_ids: [supplier.id],
+            source_1688_url: url,
+            purchase_link_internal: url,
+            image_url: "",
+            image_ai_generated: false,
+            materials: "",
+            customization: input.customization?.trim() || "",
+            packaging: "",
+            approved_for_partner_catalog: false,
+            verified_at: null,
+            created_at: now,
+            updated_at: now,
+            catalog_status: "未提交",
+            public_teaser: false,
+          };
+          state.products.unshift(product);
+          createdProducts += 1;
+        }
+        productIds.push(product.id);
+
+        const body = draftInquiryBody({
+          product,
+          supplier,
+          customization: input.customization,
+        });
+        state.inquiries.unshift({
+          id: newId("inq"),
+          product_id: product.id,
+          supplier_id: supplier.id,
+          subject: `${product.name_cn} · 目录询盘`,
+          body: `${body}\n\n1688 链接：${url}\n请提供：产品图册/POD 样例、规格表、可定制项、MOQ、交期、出厂价。`,
+          status: "待审核",
+          channel: "手动复制",
+          approved_by: null,
+          approved_at: null,
+          sent_at: null,
+          reply_raw: "",
+          reply_imported_at: null,
+          extracted: {
+            quote_cny: null,
+            moq: null,
+            lead_days: null,
+            materials: "",
+            craft: "",
+            customization: "",
+            packaging: "",
+            logistics: "",
+          },
+          created_at: now,
+          updated_at: now,
+        });
+        createdInquiries += 1;
+      });
+    },
+    {
+      actor: "供应链运营",
+      action: "import",
+      entity: "1688_link_batch",
+      entity_id: input.category,
+      detail: `导入 ${urls.length} 条链接 → 新品 ${createdProducts} · 询盘 ${createdInquiries}（不自动发送）`,
+    },
+  );
+
+  return {
+    ok: true as const,
+    urls: urls.length,
+    createdProducts,
+    createdInquiries,
+    productIds,
+  };
+}
+
+export function importScreenedCatalogCandidatesAction(input: {
+  rows: Array<{
+    name_cn: string;
+    name_en: string;
+    category: ProductCategoryTag;
+    source_1688_url: string;
+    image_url: string;
+    notes: string;
+    accept: boolean;
+  }>;
+}) {
+  const accepted = input.rows.filter((r) => r.accept && r.name_cn.trim());
+  if (!accepted.length) {
+    return { ok: false as const, error: "请至少勾选一条「可做」候选再入库" };
+  }
+
+  let created = 0;
+  updateLocalHubState(
+    (state) => {
+      const now = new Date().toISOString();
+      for (const row of accepted) {
+        const dup = state.products.find(
+          (p) =>
+            (row.source_1688_url &&
+              p.source_1688_url === row.source_1688_url) ||
+            p.name_cn === row.name_cn.trim(),
+        );
+        if (dup) continue;
+        state.products.unshift({
+          id: newId("prd"),
+          sku: `CSH-IN-${Date.now().toString(36).slice(-5)}-${created + 1}`,
+          name_cn: row.name_cn.trim(),
+          name_en: row.name_en.trim(),
+          category: row.category,
+          craft_notes: row.notes || "目录导入筛选通过，待核实。",
+          status: "待核实",
+          supplier_ids: [],
+          source_1688_url: row.source_1688_url.trim(),
+          purchase_link_internal: row.source_1688_url.trim(),
+          image_url: row.image_url.trim(),
+          image_ai_generated: false,
+          materials: "",
+          customization: "",
+          packaging: "",
+          approved_for_partner_catalog: false,
+          verified_at: null,
+          created_at: now,
+          updated_at: now,
+          catalog_status: "未提交",
+          image_source_note: row.notes.includes("POD") ? "POD/样册图" : "",
+          public_teaser: false,
+        });
+        created += 1;
+      }
+    },
+    {
+      actor: "供应链运营",
+      action: "import",
+      entity: "catalog_intake",
+      entity_id: "batch",
+      detail: `目录筛选入库 ${created} 条（跳过重复）`,
+    },
+  );
+
+  return { ok: true as const, created, skipped: accepted.length - created };
+}
+
+/** Cooperation survey → lead + optional immediate customer CRM record. */
+export function submitCooperationSurveyAction(input: {
+  name: string;
+  whatsapp: string;
+  email: string;
+  country: string;
+  etsy_shop_url: string;
+  catalog_link: string;
+  categories: ProductCategoryTag[];
+  monthly_orders: string;
+  needs: string;
+  marketing_consent: boolean;
+  create_customer: boolean;
+}):
+  | { ok: true; leadId: string; customerId: string | null }
+  | { ok: false; error: string } {
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "请填写店铺/联系人名称" };
+  if (!input.whatsapp.trim() && !input.email.trim()) {
+    return { ok: false, error: "请至少填写 WhatsApp 或邮箱" };
+  }
+
+  const contact = input.whatsapp.trim() || input.email.trim();
+  const survey_raw = [
+    `国家: ${input.country.trim() || "未填"}`,
+    `月单量: ${input.monthly_orders.trim() || "未填"}`,
+    `类目: ${input.categories.join(", ") || "未填"}`,
+    `需求: ${input.needs.trim() || "未填"}`,
+    `目录链接: ${input.catalog_link.trim() || "未填"}`,
+  ].join("\n");
+
+  let leadId = "";
+  let customerId: string | null = null;
+
+  updateLocalHubState(
+    (state) => {
+      const now = new Date().toISOString();
+      leadId = newId("lead");
+      state.leads.unshift({
+        id: leadId,
+        name,
+        contact,
+        channel: "WhatsApp主动咨询",
+        campaign: "合作问卷",
+        message: input.needs.trim() || "合作问卷提交",
+        customer_id: null,
+        created_at: now,
+        email: input.email.trim(),
+        country: input.country.trim(),
+        whatsapp: input.whatsapp.trim(),
+        etsy_shop_url: input.etsy_shop_url.trim(),
+        catalog_link: input.catalog_link.trim(),
+        survey_raw,
+      });
+
+      if (input.create_customer) {
+        customerId = `CUS-${Math.floor(10000 + Math.random() * 89999)}`;
+        state.customers.unshift({
+          customer_id: customerId,
+          name,
+          whatsapp: input.whatsapp.trim(),
+          email: input.email.trim(),
+          country: input.country.trim(),
+          etsy_shop_url: input.etsy_shop_url.trim(),
+          main_categories: input.categories,
+          product_needs: input.needs.trim(),
+          stage: "首次沟通",
+          tags: [...input.categories],
+          source: "WhatsApp主动咨询",
+          catalog_link_viewed: input.catalog_link.trim(),
+          survey_answers: survey_raw,
+          first_contact_at: now,
+          last_contact_at: now,
+          next_follow_up_at: null,
+          marketing_consent: Boolean(input.marketing_consent),
+          unsubscribed: false,
+          notes: "来自合作问卷登记",
+          created_at: now,
+          updated_at: now,
+        });
+        const lead = state.leads.find((l) => l.id === leadId);
+        if (lead) lead.customer_id = customerId;
+      }
+    },
+    {
+      actor: "获客运营",
+      action: "create",
+      entity: "cooperation_survey",
+      entity_id: leadId,
+      detail: `合作问卷：${name}${customerId ? ` → 客户 ${customerId}` : ""}`,
+    },
+  );
+
+  return { ok: true, leadId, customerId };
+}
+
+/** Create FB ad draft from listed partner-catalog products + creative brief. */
+export async function createFacebookAdFromCatalogAction(input: {
+  category: ProductCategoryTag | "全部";
+  product_ids?: string[];
+  campaign?: string;
+}) {
+  const state = getOrSeedHubState();
+  const listed = state.products.filter((p) => {
+    const status =
+      p.catalog_status ??
+      (p.approved_for_partner_catalog ? "已上架" : "未提交");
+    const okStatus =
+      status === "已上架" ||
+      status === "已批准" ||
+      p.status === "可上架";
+    const okCat = input.category === "全部" || p.category === input.category;
+    const okId =
+      !input.product_ids?.length || input.product_ids.includes(p.id);
+    return okStatus && okCat && okId;
+  });
+  const pick = listed.slice(0, 6);
+  if (!pick.length) {
+    return {
+      ok: false as const,
+      error:
+        "没有已批准/已上架的目录产品。请先在合作目录上架后再生成广告。",
+    };
+  }
+  const category = (
+    input.category === "全部" ? pick[0].category : input.category
+  ) as ProductCategoryTag;
+  const title = `Etsy sellers · ${category} wholesale catalog`;
+  const brief = [
+    "Attract Etsy sellers to partner on ready wholesale assortment.",
+    `Products: ${pick.map((p) => p.name_en || p.name_cn).join(" · ")}`,
+    "No fabricated reviews. CTA: WhatsApp survey + catalog link.",
+  ].join("\n");
+
+  return createAdAssetAction({
+    platform: "Facebook",
+    title,
+    category,
+    product_ids: pick.map((p) => p.id),
+    brief,
+    campaign:
+      input.campaign?.trim() ||
+      `FB-${category}-${new Date().toISOString().slice(0, 10)}`,
+  });
 }

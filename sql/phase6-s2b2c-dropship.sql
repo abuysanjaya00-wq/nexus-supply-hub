@@ -60,17 +60,13 @@ create trigger products_set_updated_at
 
 alter table public.products enable row level security;
 
+-- Catalog is readable when signed in; writes go through service role only.
 drop policy if exists "products_select_authenticated" on public.products;
 create policy "products_select_authenticated"
   on public.products for select to authenticated using (true);
 
 drop policy if exists "products_insert_authenticated" on public.products;
-create policy "products_insert_authenticated"
-  on public.products for insert to authenticated with check (true);
-
 drop policy if exists "products_update_authenticated" on public.products;
-create policy "products_update_authenticated"
-  on public.products for update to authenticated using (true) with check (true);
 
 -- ----------------------------------------------------------
 -- reseller_stores (multi-platform store bindings)
@@ -183,17 +179,6 @@ create policy "orders_update_own"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
--- Warehouse operators (authenticated) can view/update fulfillment fields.
--- Tighten with roles later; for MVP all authenticated warehouse staff share access.
+-- No warehouse-wide authenticated access: operators use service-role APIs.
 drop policy if exists "orders_select_warehouse" on public.orders;
-create policy "orders_select_warehouse"
-  on public.orders for select
-  to authenticated
-  using (true);
-
 drop policy if exists "orders_update_warehouse" on public.orders;
-create policy "orders_update_warehouse"
-  on public.orders for update
-  to authenticated
-  using (true)
-  with check (true);

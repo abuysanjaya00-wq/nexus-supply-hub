@@ -10,6 +10,7 @@ import {
   upsertCatalogGrantAction,
 } from "@/app/actions/partnerCatalogActions";
 import { useHubState } from "@/app/hub/use-hub-state";
+import { buildPartnerCatalogPdf } from "@/lib/hub/partner-catalog-pdf";
 import {
   CATALOG_PUBLISH_STATUSES,
   PARTNER_DEV_TYPES,
@@ -97,26 +98,18 @@ export default function AdminCatalogClient() {
   return (
     <div className="hub-panel">
       <PageHeader
-        title="合作产品目录 · 管理端"
-        lede="服务端登录已移除。当前审批/授权写在浏览器 localStorage，卖家预览请用 /seller（本地演示）。Product_ID 与业务库共用。"
+        title="合作产品目录"
+        lede="按类目筛选、上架后导出 PDF 分享给 Etsy 卖家。不含采购链接与内部成本。卖家预览：/seller"
         action={
           <Link
             href="/seller"
             className="hub-btn hub-link-btn"
             target="_blank"
           >
-            打开卖家目录(本地演示)
+            打开卖家目录
           </Link>
         }
       />
-
-      <div className="hub-warn-banner" role="alert">
-        <strong>服务端登录系统已移除</strong>
-        <p>
-          本页不再提供服务端 Session / Cookie 登录。权限与审批目前仅作用于本机
-          localStorage，不得描述为真实服务端 RBAC 或生产可用登录。
-        </p>
-      </div>
 
       <div className="hub-btn-row" style={{ marginBottom: "1rem" }}>
         {(
@@ -206,6 +199,57 @@ export default function AdminCatalogClient() {
             <div className="hub-btn-row">
               <button
                 type="button"
+                className="hub-btn"
+                disabled={pending || products.length === 0}
+                onClick={() => {
+                  startTransition(async () => {
+                    const exportRows = (
+                      selected.length
+                        ? products.filter((p) => selected.includes(p.id))
+                        : products.filter((p) => {
+                            const st = p.catalog_status;
+                            return (
+                              st === "已上架" ||
+                              st === "已批准" ||
+                              p.approved_for_partner_catalog
+                            );
+                          })
+                    ).slice(0, 60);
+                    if (!exportRows.length) {
+                      flash("没有可导出产品：请先上架/批准，或勾选产品");
+                      return;
+                    }
+                    try {
+                      const bytes = await buildPartnerCatalogPdf(exportRows, {
+                        title: "ChinaSupply partner lookbook",
+                        category:
+                          category === "全部" ? "Filtered selection" : category,
+                      });
+                      const blob = new Blob([bytes.buffer as ArrayBuffer], {
+                        type: "application/pdf",
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `chinasupply-catalog-${category}-${new Date().toISOString().slice(0, 10)}.pdf`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      flash(`已导出 PDF（${exportRows.length} 款，无采购链接）`);
+                    } catch (err) {
+                      flash(
+                        err instanceof Error ? err.message : "PDF 导出失败",
+                      );
+                    }
+                  });
+                }}
+              >
+                导出目录 PDF
+              </button>
+              <Link href="/hub/ads/facebook" className="hub-btn hub-btn-ghost">
+                用目录生成 FB 广告
+              </Link>
+              <button
+                type="button"
                 className="hub-btn hub-btn-ghost"
                 disabled={pending || selected.length === 0}
                 onClick={() => batchStatus("待审核")}
@@ -214,7 +258,7 @@ export default function AdminCatalogClient() {
               </button>
               <button
                 type="button"
-                className="hub-btn"
+                className="hub-btn hub-btn-ghost"
                 disabled={pending || selected.length === 0}
                 onClick={() => batchStatus("已批准")}
               >

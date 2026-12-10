@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { SupplySku } from "@/lib/supply-shared";
+import { safeFetchPublicUrl } from "@/lib/safe-fetch";
 
 const CREAM = rgb(0.965, 0.941, 0.91);
 const INK = rgb(0.173, 0.141, 0.106);
@@ -9,7 +10,10 @@ const MUTED = rgb(0.42, 0.337, 0.275);
 async function embedImage(pdf: PDFDocument, url: string) {
   if (!url.startsWith("http")) return null;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const response = await safeFetchPublicUrl(url, {
+      signal: AbortSignal.timeout(8000),
+      maxRedirects: 2,
+    });
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes[0] === 0x89 && bytes[1] === 0x50) return pdf.embedPng(bytes);

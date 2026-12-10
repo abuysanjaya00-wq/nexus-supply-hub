@@ -246,12 +246,17 @@ export type Customer = {
   name: string;
   whatsapp: string;
   email: string;
+  /** ISO-ish country / region label from survey (e.g. United States, 日本). */
+  country: string;
   etsy_shop_url: string;
   main_categories: ProductCategoryTag[];
   product_needs: string;
   stage: CooperationStage;
   tags: string[];
   source: LeadSource;
+  /** Catalog link the lead opened (partner / seller URL). */
+  catalog_link_viewed: string;
+  survey_answers: string;
   first_contact_at: string;
   last_contact_at: string;
   next_follow_up_at: string | null;
@@ -306,6 +311,12 @@ export type Lead = {
   message: string;
   customer_id: string | null;
   created_at: string;
+  email?: string;
+  country?: string;
+  whatsapp?: string;
+  etsy_shop_url?: string;
+  catalog_link?: string;
+  survey_raw?: string;
 };
 
 export type SearchBookmark = {
