@@ -32,6 +32,7 @@ export const HUB_NAV: HubNavGroup[] = [
     label: "市场选品",
     children: [
       { href: "/hub/market", label: "类目研究" },
+      { href: "/hub/market/etsy-1688", label: "Etsy类目·1688指令" },
       { href: "/hub/competitors", label: "爆款竞品" },
       { href: "/hub/opportunities", label: "产品机会" },
       { href: "/hub/craft", label: "工艺拆解" },
