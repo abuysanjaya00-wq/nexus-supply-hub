@@ -462,6 +462,14 @@ export async function approvePartnerCatalogAction(input: {
         throw new Error("仅已核价/已自测/可上架产品可进入合作目录");
       }
       product.approved_for_partner_catalog = input.approved;
+      if (input.approved) {
+        const cur = product.catalog_status ?? "未提交";
+        if (cur === "未提交" || cur === "待审核" || cur === "已淘汰") {
+          product.catalog_status = "已批准";
+        }
+      } else {
+        product.catalog_status = "未提交";
+      }
       product.updated_at = new Date().toISOString();
     },
     {
