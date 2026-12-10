@@ -1899,6 +1899,12 @@ body {
   font-size: 0.78rem;
 }
 .etsy-selected-body p { margin: 0.35rem 0; }
+.etsy-brief-pre-short {
+  max-height: 12rem;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
 .etsy-brief-pre {
   white-space: pre-wrap;
   word-break: break-word;
