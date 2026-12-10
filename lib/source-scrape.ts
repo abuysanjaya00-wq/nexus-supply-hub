@@ -16,6 +16,26 @@ export type ScrapedSource = {
   source_url: string;
 };
 
+/** Only well-known supplier marketplaces — blocks open SSRF / DNS-rebinding hosts. */
+const SUPPLIER_HOST_SUFFIXES = [
+  "1688.com",
+  "alibaba.com",
+  "aliexpress.com",
+  "taobao.com",
+  "tmall.com",
+  "tmall.hk",
+];
+
+function assertAllowedSupplierHost(rawUrl: string) {
+  const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const ok = SUPPLIER_HOST_SUFFIXES.some(
+    (suffix) => host === suffix || host.endsWith(`.${suffix}`),
+  );
+  if (!ok) {
+    throw new Error("仅支持 1688 / 阿里巴巴 / 淘宝天猫等货源链接");
+  }
+}
+
 function decodeHtml(value: string) {
   return value
     .replace(/&amp;/g, "&")
@@ -77,6 +97,7 @@ export async function scrapeSupplierUrl(
   categoryHint: SupplyCategory | "auto" = "auto",
 ): Promise<ScrapedSource> {
   const source_url = await assertSafePublicHttpUrl(rawUrl);
+  assertAllowedSupplierHost(source_url);
   const response = await safeFetchPublicUrl(source_url, {
     headers: {
       "User-Agent":

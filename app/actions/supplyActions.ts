@@ -13,22 +13,14 @@ import {
   applyCategoryDefaults,
   scrapeSupplierUrl,
 } from "@/lib/source-scrape";
+import { assertAiQuota } from "@/lib/ai-rate-limit";
+import { requireOperator } from "@/lib/auth/operators";
 import { insertSupplySku, listSupplySkus, saveEtsyPack } from "@/lib/supply-store";
 import type { SupplyCategory, SupplySku } from "@/lib/supply-shared";
-import { createClient } from "@/lib/supabase/server";
 
 export type ActionResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: string };
-
-async function requireUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error("请先登录");
-  return user;
-}
 
 export async function scrapeSupplyAction(input: {
   url: string;
@@ -37,7 +29,7 @@ export async function scrapeSupplyAction(input: {
   cost_rmb?: number;
 }): Promise<ActionResult<SupplySku>> {
   try {
-    await requireUser();
+    await requireOperator();
     let scraped;
     try {
       scraped = await scrapeSupplierUrl(input.url, input.category);
@@ -76,7 +68,7 @@ export async function uploadMabangTemplateAction(
   formData: FormData,
 ): Promise<ActionResult<{ count: number; source: HeaderSource }>> {
   try {
-    await requireUser();
+    await requireOperator();
     const file = formData.get("template");
     if (!(file instanceof File)) {
       return { ok: false, error: "请选择 .xlsx 模板" };
@@ -97,7 +89,8 @@ export async function generateEtsyPackAction(
   id: string,
 ): Promise<ActionResult<SupplySku>> {
   try {
-    await requireUser();
+    const user = await requireOperator();
+    assertAiQuota(user.id);
     const rows = await listSupplySkus();
     const sku = rows.find((row) => row.id === id);
     if (!sku) return { ok: false, error: "找不到该 SKU" };
@@ -122,6 +115,7 @@ export async function templateStatusAction(): Promise<
   ActionResult<{ count: number; source: HeaderSource }>
 > {
   try {
+    await requireOperator();
     const active = await getActiveMabangHeaders();
     return {
       ok: true,
