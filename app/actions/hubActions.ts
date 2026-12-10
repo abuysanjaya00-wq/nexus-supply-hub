@@ -4,11 +4,15 @@ import { exportPartnerCatalogCsvRows } from "@/lib/hub/cost";
 import { appendAudit } from "@/lib/hub/audit";
 import { newId } from "@/lib/hub/ids";
 import {
+  buildSafetyBackupJson,
+  countHubRecords,
+  forceSaveHubStateAfterRestore,
+  getHubStorageHealth,
   getOrSeedHubState,
   normalizeHubState,
   resetHubLocalStorage,
-  saveHubStateToLocalStorage,
   updateLocalHubState,
+  type HubRecordCounts,
 } from "@/lib/hub/browser-store";
 import type {
   CostBreakdown,
@@ -26,9 +30,52 @@ export function getHubSnapshot() {
   return getOrSeedHubState();
 }
 
-export function resetHubSeedAction() {
-  resetHubLocalStorage();
-  return { ok: true as const };
+export function getHubStorageHealthAction() {
+  return getHubStorageHealth();
+}
+
+/** Downloadable safety backup; required before restore/reset. */
+export function exportSafetyBackupAction() {
+  return buildSafetyBackupJson();
+}
+
+/**
+ * Reset to seed — requires pre-backup download + double confirm.
+ * Phrase must be exactly 重置示例数据.
+ */
+export function resetHubSeedAction(opts: {
+  backupDownloaded: boolean;
+  firstConfirm: boolean;
+  secondConfirmPhrase: string;
+}) {
+  if (!opts.backupDownloaded) {
+    return { ok: false as const, error: "须先成功下载当前数据备份，才能重置" };
+  }
+  if (!opts.firstConfirm) {
+    return { ok: false as const, error: "须完成第一次确认" };
+  }
+  if (opts.secondConfirmPhrase.trim() !== "重置示例数据") {
+    return {
+      ok: false as const,
+      error: "第二次确认失败：请输入「重置示例数据」",
+    };
+  }
+  const backup = buildSafetyBackupJson();
+  if (!backup.ok) {
+    return {
+      ok: false as const,
+      error: `重置前备份校验失败：${backup.error}。已中止重置。`,
+    };
+  }
+  try {
+    resetHubLocalStorage();
+    return { ok: true as const };
+  } catch (err) {
+    return {
+      ok: false as const,
+      error: err instanceof Error ? err.message : "重置失败",
+    };
+  }
 }
 
 export async function addSearchBookmarkAction(input: {
@@ -606,22 +653,103 @@ export async function updateProductImageAction(input: {
   return { ok: true as const };
 }
 
-/** Replace entire hub state from a JSON backup (local only). */
-export function importHubBackupAction(raw: string) {
+function parseHubBackupRaw(raw: string):
+  | { ok: true; state: HubState }
+  | { ok: false; error: string } {
   let parsed: HubState;
   try {
     parsed = JSON.parse(raw) as HubState;
   } catch {
-    return { ok: false as const, error: "JSON 解析失败" };
+    return { ok: false, error: "JSON 解析失败" };
   }
   if (parsed?.version !== 1 || !Array.isArray(parsed.products)) {
-    return { ok: false as const, error: "备份格式无效（需要 version:1 HubState）" };
+    return { ok: false, error: "备份格式无效（需要 version:1 HubState）" };
   }
-  saveHubStateToLocalStorage(normalizeHubState(parsed));
-  return { ok: true as const };
+  return { ok: true, state: normalizeHubState(parsed) };
+}
+
+/**
+ * Step 1 of restore: validate incoming JSON and build a mandatory pre-restore backup.
+ * Does NOT write Hub state. Caller must download backupJson then confirm.
+ */
+export function prepareHubRestoreAction(raw: string):
+  | {
+      ok: true;
+      backupJson: string;
+      backupSource: "live" | "corrupt_raw";
+      backupFilename: string;
+      currentCounts: HubRecordCounts | null;
+      incomingCounts: HubRecordCounts;
+    }
+  | { ok: false; error: string } {
+  const parsed = parseHubBackupRaw(raw);
+  if (!parsed.ok) return parsed;
+
+  const backup = buildSafetyBackupJson();
+  if (!backup.ok) {
+    return {
+      ok: false,
+      error: `恢复前备份失败：${backup.error}。禁止继续恢复。`,
+    };
+  }
+
+  return {
+    ok: true,
+    backupJson: backup.json,
+    backupSource: backup.source,
+    backupFilename: `chinasupply-hub-pre-restore-${new Date()
+      .toISOString()
+      .replace(/[:.]/g, "-")}.json`,
+    currentCounts: backup.counts,
+    incomingCounts: countHubRecords(parsed.state),
+  };
+}
+
+/**
+ * Step 2 of restore: only after backup was downloaded and user confirmed overwrite.
+ * Uses force-save so corrupt recovery mode can be cleared intentionally.
+ */
+export function confirmHubRestoreAction(
+  raw: string,
+  opts: { backupDownloaded: boolean; overwriteConfirmed: boolean },
+):
+  | { ok: true; counts: HubRecordCounts }
+  | { ok: false; error: string } {
+  if (!opts.backupDownloaded) {
+    return { ok: false, error: "须先成功下载当前数据备份，才能执行恢复" };
+  }
+  if (!opts.overwriteConfirmed) {
+    return { ok: false, error: "须确认覆盖当前 localStorage 后才能执行恢复" };
+  }
+  const parsed = parseHubBackupRaw(raw);
+  if (!parsed.ok) return parsed;
+
+  // Re-check we can still produce a safety backup artifact (corrupt_raw counts).
+  const backup = buildSafetyBackupJson();
+  if (!backup.ok) {
+    return {
+      ok: false,
+      error: `恢复前二次备份校验失败：${backup.error}。已中止恢复。`,
+    };
+  }
+
+  forceSaveHubStateAfterRestore(parsed.state);
+  return { ok: true, counts: countHubRecords(parsed.state) };
+}
+
+/** @deprecated Use prepareHubRestoreAction + confirmHubRestoreAction */
+export function importHubBackupAction(_raw: string) {
+  return {
+    ok: false as const,
+    error:
+      "P0.5：禁止直接导入。请先 prepare（自动备份）并经用户确认后再 confirm 恢复。",
+  };
 }
 
 export function exportHubBackupJson(): string {
+  const backup = buildSafetyBackupJson();
+  if (backup.ok) return backup.json;
+  // Fallback only when empty first-run memory seed exists
   return JSON.stringify(getOrSeedHubState(), null, 2);
 }
 

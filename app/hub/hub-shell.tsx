@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import {
   findHubGroupId,
@@ -10,10 +10,27 @@ import {
   HUB_NAV,
   isHubLeafActive,
 } from "@/lib/hub/nav";
+import { getHubStorageHealth } from "@/lib/hub/browser-store";
 
 export default function HubShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [storageCorrupt, setStorageCorrupt] = useState(false);
+
+  useEffect(() => {
+    const refresh = () => {
+      const health = getHubStorageHealth();
+      setStorageCorrupt(health.status === "corrupt");
+    };
+    refresh();
+    window.addEventListener("chinasupply-hub-updated", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener("chinasupply-hub-updated", refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [pathname]);
+
   const activeGroupId = findHubGroupId(pathname);
   const [expandOverride, setExpandOverride] = useState<{
     path: string;
@@ -162,7 +179,19 @@ export default function HubShell({ children }: { children: React.ReactNode }) {
           </div>
           <span className="hub-pill">浏览器 localStorage · 无自动外发</span>
         </header>
-        <div className="hub-content">{children}</div>
+        <div className="hub-content">
+          {storageCorrupt ? (
+            <div className="hub-warn-banner" role="alert">
+              <strong>localStorage 数据损坏或版本不匹配</strong>
+              <p>
+                已禁止自动写入种子与业务写入。请前往
+                <Link href="/hub/settings/data"> 数据管理 </Link>
+                导入有效 JSON 备份恢复。
+              </p>
+            </div>
+          ) : null}
+          {children}
+        </div>
       </div>
     </div>
   );
