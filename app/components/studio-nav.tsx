@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import SignOutButton from "./sign-out-button";
 
 const LINKS = [
+  { href: "/workbench", label: "出海工作台" },
   { href: "/products", label: "选品中心" },
   { href: "/reseller/stores", label: "店铺绑定" },
   { href: "/reseller/orders/new", label: "代发下单" },
