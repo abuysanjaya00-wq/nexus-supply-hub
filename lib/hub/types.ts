@@ -78,6 +78,21 @@ export type Supplier = {
   updated_at: string;
 };
 
+/** Partner catalog development type (seller-facing). */
+export type PartnerDevType = "ORIGINAL" | "STOCK" | "MODIFIED" | "BUNDLE";
+
+/**
+ * Partner publish workflow — approve ≠ list.
+ * 未提交 → 待审核 → 已批准 → 已上架 (or 已暂停 / 已淘汰)
+ */
+export type CatalogPublishStatus =
+  | "未提交"
+  | "待审核"
+  | "已批准"
+  | "已上架"
+  | "已暂停"
+  | "已淘汰";
+
 export type HubProduct = {
   id: string;
   sku: string;
@@ -96,10 +111,71 @@ export type HubProduct = {
   materials: string;
   customization: string;
   packaging: string;
+  /** Legacy flag — kept in sync with catalog_status ≥ 已批准 */
   approved_for_partner_catalog: boolean;
   verified_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Partner catalog enrichment (optional on old localStorage) */
+  dev_type?: PartnerDevType;
+  catalog_status?: CatalogPublishStatus;
+  subcategory?: string;
+  specs?: string;
+  weight_g?: number | null;
+  packaging_dims?: string;
+  moq?: number | null;
+  lead_days?: number | null;
+  shipping_methods?: string;
+  highlights?: string;
+  description_en?: string;
+  etsy_use_cases?: string;
+  etsy_listing_tips?: string;
+  gallery_urls?: string[];
+  video_url?: string;
+  image_source_note?: string;
+  /** Public visitor may see teaser card when listed */
+  public_teaser?: boolean;
+};
+
+/** Grant a customer access to specific products and/or categories. */
+export type CatalogGrant = {
+  id: string;
+  customer_id: string;
+  product_ids: string[];
+  category_tags: ProductCategoryTag[];
+  expires_at: string | null;
+  revoked: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type QuoteRequestStatus =
+  | "待处理"
+  | "处理中"
+  | "已报价"
+  | "已关闭";
+
+export type QuoteRequest = {
+  id: string;
+  product_id: string;
+  customer_id: string | null;
+  contact: string;
+  qty: number;
+  customization: string;
+  market: string;
+  notes: string;
+  status: QuoteRequestStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AssetDownloadRecord = {
+  id: string;
+  customer_id: string;
+  product_id: string;
+  file_type: "images" | "description" | "specs" | "etsy_pack";
+  at: string;
 };
 
 export type CostBreakdown = {
@@ -290,5 +366,8 @@ export type HubState = {
   leads: Lead[];
   searches: SearchBookmark[];
   evidences: EvidenceRecord[];
+  catalog_grants: CatalogGrant[];
+  quote_requests: QuoteRequest[];
+  asset_downloads: AssetDownloadRecord[];
   audit: AuditLog[];
 };
