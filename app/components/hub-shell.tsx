@@ -2,7 +2,8 @@ import Link from "next/link";
 import SignOutButton from "@/app/components/sign-out-button";
 
 const LINKS = [
-  { href: "/workbench", label: "出海工作台" },
+  { href: "/hub", label: "ChinaSupply Hub" },
+  { href: "/workbench", label: "Fashion 工作台" },
   { href: "/products", label: "选品中心" },
   { href: "/reseller/stores", label: "店铺绑定" },
   { href: "/reseller/orders/new", label: "代发下单" },

@@ -1,0 +1,132 @@
+/* Hub CRM / catalog / ads page helpers */
+.hub-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+.hub-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+.hub-album-card,
+.hub-partner-card {
+  border: 1px solid var(--hub-line);
+  border-radius: 1rem;
+  background: var(--hub-surface);
+  padding: 1rem 1.05rem;
+}
+.hub-album-media {
+  display: grid;
+  place-items: center;
+  min-height: 7.5rem;
+  margin: -1rem -1.05rem 0.9rem;
+  border-radius: 1rem 1rem 0 0;
+  background:
+    linear-gradient(135deg, rgba(15,107,92,0.16), rgba(20,32,28,0.06));
+}
+.hub-album-placeholder {
+  color: var(--hub-accent-deep);
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.hub-dl {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.85rem 0 0;
+}
+.hub-dl > div {
+  display: grid;
+  gap: 0.15rem;
+}
+.hub-dl dt {
+  color: var(--hub-muted);
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hub-dl dd {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.hub-note {
+  margin: 0.85rem 0 0;
+  color: var(--hub-muted);
+  font-size: 0.78rem;
+}
+.hub-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.7rem;
+}
+.hub-list-item {
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.8rem;
+  background: rgba(20,32,28,0.04);
+}
+.hub-fieldset {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 0.85rem;
+}
+.hub-fieldset legend {
+  padding: 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+.hub-check-list {
+  display: grid;
+  gap: 0.45rem;
+}
+.hub-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin-top: 0.55rem;
+}
+.hub-btn-sm {
+  padding: 0.45rem 0.8rem;
+  font-size: 0.8rem;
+}
+.hub-consent-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  align-items: center;
+  margin: 0.7rem 0;
+}
+.hub-form-compact {
+  gap: 0.55rem;
+}
+.hub-subtitle {
+  margin: 0.4rem 0 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 780;
+}
+.hub-comms {
+  margin-top: 0.75rem;
+}
+.hub-push-preview {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: 0.85rem;
+  background: rgba(15,107,92,0.06);
+}
+.hub-warn-banner p {
+  margin: 0.35rem 0 0;
+  font-weight: 600;
+}
+@media (max-width: 860px) {
+  .hub-form-grid,
+  .hub-card-grid {
+    grid-template-columns: 1fr;
+  }
+}

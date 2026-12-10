@@ -8,6 +8,9 @@ function isPublicPath(pathname: string) {
   if (pathname === "/workbench" || pathname.startsWith("/workbench/")) {
     return true;
   }
+  if (pathname === "/hub" || pathname.startsWith("/hub/")) {
+    return true;
+  }
   return false;
 }
 
