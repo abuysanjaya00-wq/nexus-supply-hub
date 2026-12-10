@@ -33,15 +33,27 @@ export default function CustomerCrmCard({
           <h2 className="hub-block-title">{customer.name}</h2>
           <p className="hub-meta">
             {customer.customer_id} · {contact}
+            {customer.country ? ` · ${customer.country}` : ""}
           </p>
         </div>
         <Badge tone="accent">{customer.stage}</Badge>
       </div>
       <p className="hub-muted">{customer.product_needs}</p>
       <p className="hub-meta">
+        邮箱：{customer.email || "—"} · WhatsApp：{customer.whatsapp || "—"}
+      </p>
+      <p className="hub-meta">
         类目：{customer.main_categories.join("、") || "—"} · 来源：
         {customer.source}
+        {customer.catalog_link_viewed
+          ? ` · 目录：${customer.catalog_link_viewed}`
+          : ""}
       </p>
+      {customer.survey_answers ? (
+        <pre className="hub-muted" style={{ whiteSpace: "pre-wrap" }}>
+          {customer.survey_answers}
+        </pre>
+      ) : null}
 
       <div className="hub-consent-row">
         <label className="hub-check">

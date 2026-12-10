@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useHubState } from "@/app/hub/use-hub-state";
 import { EmptyState, PageHeader } from "../../ui";
 import CustomerCrmCard from "../customer-crm-card";
@@ -11,8 +12,13 @@ export default function WhatsAppCustomersPage() {
   return (
     <div className="hub-panel">
       <PageHeader
-        title="13 WhatsApp客户管理"
-        lede="维护具备 WhatsApp 联系方式的客户档案、营销同意与沟通记录。推送前须确认同意且未退订。"
+        title="WhatsApp 客户管理"
+        lede="登记国家、邮箱、WhatsApp、问卷与目录浏览记录。推送前须确认同意且未退订。"
+        action={
+          <Link href="/hub/leads/survey" className="hub-btn">
+            登记合作问卷
+          </Link>
+        }
       />
 
       {customers.length === 0 ? (

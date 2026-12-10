@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import {
   getEtsyCategoryMeta,
@@ -326,6 +327,9 @@ export default function Etsy1688Client() {
             >
               重新生成
             </button>
+            <Link href="/hub/sourcing/batch" className="hub-btn hub-btn-ghost">
+              下一步：粘贴约 20 条链接询盘
+            </Link>
           </div>
         </div>
         {copyMsg ? <p className="hub-toast">{copyMsg}</p> : null}
@@ -334,6 +338,9 @@ export default function Etsy1688Client() {
         ) : (
           <pre className="etsy-brief-pre">{brief?.text}</pre>
         )}
+        <p className="hub-muted">
+          用法：复制指令 → 在 1688 采购助手执行 → 选出约 20 款 → 到「20链接批量询盘」粘贴链接生成待审询盘。
+        </p>
       </section>
     </div>
   );
