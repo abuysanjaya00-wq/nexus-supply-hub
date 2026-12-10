@@ -1,10 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
-import {
-  resetHubSeedAction,
-  updateSettingsAction,
-} from "@/app/actions/hubActions";
+import { updateSettingsAction } from "@/app/actions/hubActions";
 import type { HubSettings } from "@/lib/hub/types";
 
 export default function SettingsForm({ settings }: { settings: HubSettings }) {
@@ -86,24 +84,13 @@ export default function SettingsForm({ settings }: { settings: HubSettings }) {
       <div className="hub-block">
         <h2 className="hub-block-title">本地数据</h2>
         <p className="hub-muted">
-          业务数据保存在浏览器 <code>localStorage</code>
+          正式数据源仅为浏览器 <code>localStorage</code>
           （键名 <code>chinasupply-hub-state-v1</code>
-          ），与早期 listing 草稿相同，刷新页面不会丢失。不会伪造外部 API
-          连接状态。重置将恢复示例种子数据。
+          ）。JSON 备份/恢复与重置示例数据已迁至「数据管理」，须恢复前备份与二次确认。
         </p>
-        <button
-          type="button"
-          className="hub-btn hub-btn-ghost"
-          disabled={pending}
-          onClick={() => {
-            startTransition(async () => {
-              await resetHubSeedAction();
-              setMessage("已重置为种子数据");
-            });
-          }}
-        >
-          重置示例数据
-        </button>
+        <Link href="/hub/settings/data" className="hub-btn hub-btn-ghost">
+          前往数据管理
+        </Link>
       </div>
 
       {message ? <p className="hub-toast">{message}</p> : null}

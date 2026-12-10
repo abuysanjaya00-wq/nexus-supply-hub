@@ -1,67 +1,77 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { normalizeHubState } from "@/lib/hub/browser-store";
-import { createSeedState } from "@/lib/hub/seed";
-import type { AuditLog, HubState } from "@/lib/hub/types";
-import { appendAudit } from "@/lib/hub/audit";
-import { newId } from "@/lib/hub/ids";
+import type { HubState } from "@/lib/hub/types";
 
-export { appendAudit, newId };
-
+/**
+ * Historical server file store — ARCHIVE ONLY.
+ * Formal Hub source of truth is browser localStorage (see browser-store.ts).
+ * Do not write, reseed, or use this for Hub UI mutations.
+ */
 const DATA_DIR = path.join(process.cwd(), ".data");
 const STORE_PATH = path.join(DATA_DIR, "chinasupply-hub.json");
+const ARCHIVE_NOTE_PATH = path.join(DATA_DIR, "ARCHIVE-READONLY.txt");
 
-let writeChain: Promise<unknown> = Promise.resolve();
+export const HUB_DATA_ARCHIVE_PATH = STORE_PATH;
 
-async function ensureStore(): Promise<HubState> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+/** Idempotent marker file next to the archive JSON (local .data only). */
+export async function ensureHubArchiveReadonlyNote() {
   try {
-    const raw = await fs.readFile(STORE_PATH, "utf8");
-    const parsed = JSON.parse(raw) as HubState;
-    if (parsed?.version !== 1) {
-      const seed = normalizeHubState(createSeedState());
-      await fs.writeFile(STORE_PATH, JSON.stringify(seed, null, 2), "utf8");
-      return seed;
-    }
-    return normalizeHubState(parsed);
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    await fs.writeFile(
+      ARCHIVE_NOTE_PATH,
+      [
+        "ChinaSupply Hub — .data archive (read-only)",
+        "",
+        "Formal internal Hub data source: browser localStorage key",
+        "  chinasupply-hub-state-v1",
+        "",
+        "This directory's chinasupply-hub.json is a historical archive.",
+        "Business code must NOT write or auto-reseed this file.",
+        "Do not delete this file without an explicit operator decision.",
+        "",
+        `Noted at: ${new Date().toISOString()}`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
   } catch {
-    const seed = normalizeHubState(createSeedState());
-    await fs.writeFile(STORE_PATH, JSON.stringify(seed, null, 2), "utf8");
-    return seed;
+    /* ignore note write failures */
   }
 }
 
-/** Server/file fallback. Browser UI should use lib/hub/browser-store.ts (localStorage). */
+/**
+ * Read-only archive access. Never overwrites on corruption.
+ */
+export async function readHubArchiveState(): Promise<HubState> {
+  await ensureHubArchiveReadonlyNote();
+  const raw = await fs.readFile(STORE_PATH, "utf8");
+  let parsed: HubState;
+  try {
+    parsed = JSON.parse(raw) as HubState;
+  } catch {
+    throw new Error(
+      "归档文件 JSON 解析失败：未覆盖、未写入种子。请人工处理 .data/chinasupply-hub.json",
+    );
+  }
+  if (parsed?.version !== 1) {
+    throw new Error(
+      `归档文件 version 无效（${String(parsed?.version)}）：未覆盖、未写入种子`,
+    );
+  }
+  return normalizeHubState(parsed);
+}
+
+/** @deprecated Hub UI must use browser-store. Archive read alias. */
 export async function readHubState(): Promise<HubState> {
-  return ensureStore();
+  return readHubArchiveState();
 }
 
-export async function updateHubState(
-  mutator: (state: HubState) => HubState | void,
-  audit?: Omit<AuditLog, "id" | "at">,
-): Promise<HubState> {
-  const run = writeChain.then(async () => {
-    const current = await ensureStore();
-    const draft = structuredClone(current);
-    const maybeNext = mutator(draft);
-    const next = maybeNext ?? draft;
-    if (audit) {
-      next.audit = [
-        {
-          id: newId("aud"),
-          at: new Date().toISOString(),
-          ...audit,
-        },
-        ...next.audit,
-      ].slice(0, 200);
-    }
-    await fs.writeFile(STORE_PATH, JSON.stringify(next, null, 2), "utf8");
-    return next;
-  });
-  writeChain = run.then(
-    () => undefined,
-    () => undefined,
+/**
+ * Writes disabled — archive is read-only under P0.5 scheme A.
+ */
+export async function updateHubState(): Promise<HubState> {
+  throw new Error(
+    "P0.5：.data/chinasupply-hub.json 为历史归档只读，禁止业务写入。正式数据源为 localStorage。",
   );
-  return run;
 }
-
