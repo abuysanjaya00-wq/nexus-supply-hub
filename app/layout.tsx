@@ -14,9 +14,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "出海电商工作台 · Women's Fashion-Global",
+  title: "ChinaSupply Hub · 中国供应链与 Etsy 合作平台",
   description:
-    "Women's Fashion-Global 出海电商工作台：销售汇总、新品调研、选品与竞品分析、主图生成、商品与售后、设计款式与客服术语。",
+    "市场发现、1688 供应链开发、AI 询盘审核、核价图册、广告获客与同意后的目录推送。",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
