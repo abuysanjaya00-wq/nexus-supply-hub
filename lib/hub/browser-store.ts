@@ -5,6 +5,11 @@ import { newId } from "@/lib/hub/ids";
 /** Same idea as listing-draft: persist in the visitor's browser. */
 export const HUB_LOCAL_STORAGE_KEY = "chinasupply-hub-state-v1";
 
+/** Stable SSR snapshot for useSyncExternalStore (must be referentially equal). */
+export const HUB_SERVER_SNAPSHOT: HubState = createSeedState();
+
+let memoryCache: HubState | null = null;
+
 export function loadHubStateFromLocalStorage(): HubState | null {
   if (typeof window === "undefined") return null;
   try {
@@ -20,12 +25,27 @@ export function loadHubStateFromLocalStorage(): HubState | null {
 
 export function saveHubStateToLocalStorage(state: HubState) {
   if (typeof window === "undefined") return;
+  memoryCache = state;
   window.localStorage.setItem(HUB_LOCAL_STORAGE_KEY, JSON.stringify(state));
   window.dispatchEvent(new Event("chinasupply-hub-updated"));
 }
 
+/** Cached snapshot — safe for useSyncExternalStore getSnapshot. */
 export function getOrSeedHubState(): HubState {
-  return loadHubStateFromLocalStorage() ?? createSeedState();
+  if (memoryCache) return memoryCache;
+  const fromDisk = loadHubStateFromLocalStorage();
+  if (fromDisk) {
+    memoryCache = fromDisk;
+    return memoryCache;
+  }
+  memoryCache = createSeedState();
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(
+      HUB_LOCAL_STORAGE_KEY,
+      JSON.stringify(memoryCache),
+    );
+  }
+  return memoryCache;
 }
 
 export function updateLocalHubState(
