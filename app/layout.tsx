@@ -14,9 +14,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "AI Etsy Listing Draft",
+  title: "出海电商工作台 · Women's Fashion-Global",
   description:
-    "Edit and save Etsy listing drafts — title, description, tags, materials, personalization, price, and category.",
+    "Women's Fashion-Global 出海电商工作台：销售汇总、新品调研、选品与竞品分析、主图生成、商品与售后、设计款式与客服术语。",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
