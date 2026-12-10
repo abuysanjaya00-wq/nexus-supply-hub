@@ -185,7 +185,7 @@ export default function Etsy1688Client() {
     <div className="hub-panel etsy-1688">
       <PageHeader
         title="Etsy 类目 · 1688 采购指令"
-        lede={`选择类目后生成短指令（≤${BRIEF_MAX_CHARS} 字）。过长会导致 1688 采购助手卡住或无法填入。数据为静态快照，非实时同步。`}
+        lede={`按你选中的类目路径生成精准短指令（≤${BRIEF_MAX_CHARS} 字），不用父级模板词。过长会导致 1688 卡住或无法填入。末级类目更准。`}
       />
 
       <p className="hub-meta">
