@@ -32,6 +32,7 @@ python3 -m http.server 8765 --bind 127.0.0.1
 ## 范围
 
 - 不登录、不连接 Etsy、不自动打开 1688、不自动外发消息。
-- 目录入库支持粘贴文本和 CSV/TXT；xlsx 导入在 Catalog Pro 内完成。
+- 产品总库支持粘贴、CSV/TXT 与 xlsx/xls 导入（只追加，不覆盖本机数据）。
+- 目录入库支持粘贴文本和 CSV/TXT；Catalog Pro 另有独立的画册 xlsx 导入。
 - 广告图是页面草稿，可打印或另存，不会上传到任何平台。
 - 类目数据来自 `data/etsy/seller-categories.v1.json`（官方卖家完整类目静态快照）。

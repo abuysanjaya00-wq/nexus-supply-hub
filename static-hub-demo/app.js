@@ -403,6 +403,75 @@
     return "待核实";
   }
 
+  function cellText(v) {
+    if (v == null) return "";
+    return String(v).trim();
+  }
+
+  function parsePriceCell(raw) {
+    if (raw == null || raw === "") return 0;
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+    const m = String(raw).replace(/[¥$￥,，\s]/g, "").match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : 0;
+  }
+
+  /** Map a 2D sheet/matrix into supply rows. Shared by paste/CSV and xlsx. */
+  function rowsFromMatrix(matrix) {
+    const lines = (matrix || [])
+      .map((row) => (Array.isArray(row) ? row : [row]).map(cellText))
+      .filter((cols) => cols.some((c) => c));
+    if (!lines.length) return [];
+    const header = lines[0].map((h) => h.toLowerCase());
+    const hasHeader = header.some((h) =>
+      /title|名称|产品|name|价格|price|商品|品名|标题|代发|拿货|进价/.test(h),
+    );
+    const dataRows = hasHeader ? lines.slice(1) : lines;
+    const idx = (patterns, fallback) => {
+      for (const pat of patterns) {
+        const i = header.findIndex((h) => (pat instanceof RegExp ? pat.test(h) : h.includes(pat)));
+        if (i >= 0) return i;
+      }
+      return fallback;
+    };
+    const titleI = hasHeader
+      ? idx([/商品标题|产品标题|标题|品名/, /名称/, /\btitle\b/, /product\s*name/, /\bname\b/], 0)
+      : 0;
+    const priceI = hasHeader
+      ? idx([/代发价|拿货价|成本价|进价|批发价/, /价格|售价|单价/, /\bprice\b/, /\bcost\b/], 1)
+      : 1;
+    const catI = hasHeader ? idx([/一级类目|二级类目|类目|分类/, /category/], 2) : 2;
+    const shopI = hasHeader ? idx([/店铺|供应商|厂家/, /\bshop\b/, /supplier|vendor/], 3) : 3;
+    const craftI = hasHeader ? idx([/工艺/, /\bcraft\b/], 4) : 4;
+    const offerI = hasHeader ? idx([/货号|商品id|产品id/, /\boffer/, /\bsku\b/], -1) : -1;
+    const salesI = hasHeader ? idx([/销量/, /\bsales\b/, /\bsold\b/], -1) : -1;
+    const tagsI = hasHeader ? idx([/标签/, /\btags?\b/], -1) : -1;
+    return dataRows.map((cols, i) => {
+      const title = cols[titleI] || "";
+      const price = parsePriceCell(cols[priceI]);
+      const category = cols[catI] || "";
+      const shop = cols[shopI] || "";
+      const craft = cols[craftI] || "";
+      const offer = offerI >= 0 ? cols[offerI] : "";
+      const sales = salesI >= 0 ? Number(cols[salesI]) || 0 : 0;
+      const tags = tagsI >= 0 ? cols[tagsI] : "";
+      return {
+        id: uid("row"),
+        title: title || `未命名 ${i + 1}`,
+        price,
+        source_category: category,
+        shop: shop || "未填店铺",
+        craft: craft || "未标注",
+        offer_id: offer || `IMP-${i + 1}`,
+        sales,
+        tags,
+        l1: "",
+        l2: "",
+        l3: guessL3(title, category),
+        fit: fitOf(title, category),
+      };
+    });
+  }
+
   function parseTable(text) {
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!lines.length) return [];
@@ -411,36 +480,28 @@
       if (line.includes(",")) return line.split(",");
       return [line];
     };
-    const header = split(lines[0]).map((h) => h.trim().toLowerCase());
-    const hasHeader = header.some((h) => /title|名称|产品|name|价格|price/.test(h));
-    const rows = hasHeader ? lines.slice(1) : lines;
-    const idx = (names, fallback) => {
-      const i = header.findIndex((h) => names.some((n) => h.includes(n)));
-      return i >= 0 ? i : fallback;
-    };
-    return rows.map((line, i) => {
-      const cols = split(line).map((c) => (c ?? "").trim());
-      const title = hasHeader ? cols[idx(["title", "名称", "产品", "name"], 0)] || "" : cols[0] || "";
-      const price = hasHeader ? cols[idx(["price", "价格", "批发"], 1)] || "" : cols[1] || "";
-      const category = hasHeader ? cols[idx(["category", "类目", "分类"], 2)] || "" : cols[2] || "";
-      const shop = hasHeader ? cols[idx(["shop", "店铺", "供应商"], 3)] || "" : cols[3] || "";
-      const craft = hasHeader ? cols[idx(["craft", "工艺"], 4)] || "" : cols[4] || "";
-      return {
-        id: uid("row"),
-        title: title || `未命名 ${i + 1}`,
-        price: Number(price) || 0,
-        source_category: category,
-        shop: shop || "未填店铺",
-        craft: craft || "未标注",
-        offer_id: `IMP-${i + 1}`,
-        sales: 0,
-        tags: "",
-        l1: "",
-        l2: "",
-        l3: guessL3(title, category),
-        fit: fitOf(title, category),
-      };
-    });
+    return rowsFromMatrix(lines.map(split));
+  }
+
+  function parseXlsxBuffer(buf) {
+    if (typeof XLSX === "undefined") {
+      throw new Error("缺少 XLSX 库，无法读取表格");
+    }
+    const wb = XLSX.read(buf, { type: "array", cellDates: true });
+    const out = [];
+    for (const name of wb.SheetNames) {
+      const sheet = wb.Sheets[name];
+      if (!sheet) continue;
+      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+      out.push(...rowsFromMatrix(matrix));
+    }
+    return out;
+  }
+
+  function isSpreadsheetFile(file) {
+    const name = String(file?.name || "").toLowerCase();
+    return /\.(xlsx|xls|xlsm)$/.test(name)
+      || /spreadsheet|excel|sheet/.test(String(file?.type || "").toLowerCase());
   }
 
   function guessL3(title, category) {
@@ -839,8 +900,9 @@
       </label>
       <div class="row" style="margin-top:.6rem">
         <button type="button" class="btn" data-act="import-list">导入粘贴内容</button>
-        <label class="btn ghost">上传 CSV/TXT<input id="list-file" type="file" accept=".csv,.txt,.tsv" hidden /></label>
+        <label class="btn ghost">上传 xlsx / CSV / TXT<input id="list-file" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden /></label>
       </div>
+      <p class="muted" style="margin-top:.55rem">支持 Excel（.xlsx/.xls）与 CSV/TXT。表头可识别：名称/标题、价格/代发价、类目、店铺、工艺、货号、销量。只追加到产品总库，不覆盖已有数据。</p>
     </section>
     <section class="panel">
       <h3>筛选</h3>
@@ -1563,9 +1625,16 @@
     if (listFile) listFile.addEventListener("change", () => {
       const file = listFile.files && listFile.files[0];
       if (!file) return;
+      if (isSpreadsheetFile(file)) {
+        importListXlsx(file).finally(() => {
+          listFile.value = "";
+        });
+        return;
+      }
       readFile(file, (text) => {
         ui.listPaste = text;
         importList(text);
+        listFile.value = "";
       });
     });
     const intakeFile = document.getElementById("intake-file");
@@ -1619,11 +1688,31 @@
 
   function importList(text) {
     const rows = parseTable(text);
-    if (!rows.length) return toast("没有读到产品行");
+    return commitSupplyImport(rows, "粘贴/文本");
+  }
+
+  async function importListXlsx(file) {
+    try {
+      const buf = await file.arrayBuffer();
+      const rows = parseXlsxBuffer(buf);
+      return commitSupplyImport(rows, `xlsx:${file.name}`);
+    } catch (err) {
+      console.error(err);
+      toast(err?.message || "xlsx 读取失败");
+      return false;
+    }
+  }
+
+  function commitSupplyImport(rows, source) {
+    if (!rows.length) {
+      toast("没有读到产品行");
+      return false;
+    }
     state.supply = rows.concat(state.supply);
-    audit("导入产品列表", `${rows.length} 行`);
+    audit("导入产品列表", `${rows.length} 行 · ${source}`);
     save();
     toast(`已导入 ${rows.length} 个产品`);
+    return true;
   }
 
   function parseIntake(text) {
