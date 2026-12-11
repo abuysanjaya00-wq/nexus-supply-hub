@@ -69,7 +69,7 @@ export default function HubOverviewPage() {
           <h2 className="hub-block-title">使用说明</h2>
           <ol className="hub-steps">
             <li>在「Etsy全类目」筛选叶子类目，复制 1688 采购助手指令，到站外人工选品。</li>
-            <li>拿到货源图/表格后，在「目录导入筛选」粘贴并勾选可做款入库。</li>
+            <li>拿到供应商目录后，在「目录入库」上传 PDF/PPT/Excel，系统存档并标出 Etsy 推荐/不推荐。</li>
             <li>「合作目录」上架后按类目导出 PDF，分享给 Etsy 卖家。</li>
             <li>用上架产品一键生成 Facebook 广告图草稿，吸引卖家合作。</li>
             <li>卖家填合作问卷 → 登记国家/邮箱/WhatsApp 到客户管理。</li>

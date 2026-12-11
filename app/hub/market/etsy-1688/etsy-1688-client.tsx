@@ -388,7 +388,7 @@ export default function Etsy1688Client() {
               换一组关键词
             </button>
             <Link href="/hub/catalog-intake" className="hub-btn hub-btn-ghost">
-              下一步：目录导入筛选
+              下一步：目录入库
             </Link>
           </div>
         </div>
@@ -409,7 +409,7 @@ export default function Etsy1688Client() {
           </>
         )}
         <p className="hub-muted">
-          用法：复制短指令 → 粘贴到 1688 采购助手 → 人工筛选货源 → 到「目录导入筛选」入库可做款。
+          用法：复制短指令 → 粘贴到 1688 采购助手 → 拿到目录后到「目录入库」上传并筛选推荐款。
         </p>
       </section>
     </div>

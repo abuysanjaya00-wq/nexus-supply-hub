@@ -327,6 +327,25 @@ export type SearchBookmark = {
   created_at: string;
 };
 
+/** Archived supplier catalog upload (localStorage; large binaries truncated). */
+export type CatalogArchive = {
+  id: string;
+  filename: string;
+  mime: string;
+  size_bytes: number;
+  format: "excel" | "csv" | "pdf" | "pptx" | "text" | "json" | "other";
+  uploaded_at: string;
+  /** Extracted plain text used for screening (may be truncated). */
+  extracted_text: string;
+  candidate_count: number;
+  recommend_count: number;
+  reject_count: number;
+  pending_count: number;
+  /** Optional small file snapshot (data URL); omitted when too large. */
+  file_data_url: string | null;
+  notes: string;
+};
+
 export type AuditLog = {
   id: string;
   at: string;
@@ -376,6 +395,7 @@ export type HubState = {
   ads: AdAsset[];
   leads: Lead[];
   searches: SearchBookmark[];
+  catalog_archives: CatalogArchive[];
   evidences: EvidenceRecord[];
   catalog_grants: CatalogGrant[];
   quote_requests: QuoteRequest[];

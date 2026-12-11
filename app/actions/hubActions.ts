@@ -1365,6 +1365,66 @@ export function import1688LinksAsInquiryBatchAction(input: {
   };
 }
 
+const ARCHIVE_DATA_URL_MAX_BYTES = 1_200_000;
+
+/** Persist an uploaded/pasted catalog submission into local archives. */
+export function archiveCatalogSubmissionAction(input: {
+  filename: string;
+  mime: string;
+  size_bytes: number;
+  format: import("@/lib/hub/types").CatalogArchive["format"];
+  extracted_text: string;
+  candidate_count: number;
+  recommend_count: number;
+  reject_count: number;
+  pending_count: number;
+  file_data_url?: string | null;
+  notes?: string;
+}) {
+  const id = newId("carch");
+  const text = (input.extracted_text || "").slice(0, 80_000);
+  let file_data_url: string | null = null;
+  if (
+    input.file_data_url &&
+    input.size_bytes > 0 &&
+    input.size_bytes <= ARCHIVE_DATA_URL_MAX_BYTES
+  ) {
+    file_data_url = input.file_data_url;
+  }
+
+  updateLocalHubState(
+    (state) => {
+      if (!Array.isArray(state.catalog_archives)) state.catalog_archives = [];
+      state.catalog_archives.unshift({
+        id,
+        filename: input.filename.trim() || "catalog",
+        mime: input.mime || "application/octet-stream",
+        size_bytes: input.size_bytes || 0,
+        format: input.format,
+        uploaded_at: new Date().toISOString(),
+        extracted_text: text,
+        candidate_count: input.candidate_count,
+        recommend_count: input.recommend_count,
+        reject_count: input.reject_count,
+        pending_count: input.pending_count,
+        file_data_url,
+        notes: input.notes?.trim() || "",
+      });
+      // keep last 40 archives
+      state.catalog_archives = state.catalog_archives.slice(0, 40);
+    },
+    {
+      actor: "供应链运营",
+      action: "import",
+      entity: "catalog_archive",
+      entity_id: id,
+      detail: `存档目录 ${input.filename}（候选 ${input.candidate_count}，推荐 ${input.recommend_count}）`,
+    },
+  );
+
+  return { ok: true as const, id };
+}
+
 export function importScreenedCatalogCandidatesAction(input: {
   rows: Array<{
     name_cn: string;
@@ -1378,7 +1438,7 @@ export function importScreenedCatalogCandidatesAction(input: {
 }) {
   const accepted = input.rows.filter((r) => r.accept && r.name_cn.trim());
   if (!accepted.length) {
-    return { ok: false as const, error: "请至少勾选一条「可做」候选再入库" };
+    return { ok: false as const, error: "请至少勾选一条「推荐」候选再入库" };
   }
 
   let created = 0;
@@ -1399,7 +1459,7 @@ export function importScreenedCatalogCandidatesAction(input: {
           name_cn: row.name_cn.trim(),
           name_en: row.name_en.trim(),
           category: row.category,
-          craft_notes: row.notes || "目录导入筛选通过，待核实。",
+          craft_notes: row.notes || "目录入库·Etsy适合度筛选通过，待核实。",
           status: "待核实",
           supplier_ids: [],
           source_1688_url: row.source_1688_url.trim(),
@@ -1425,7 +1485,7 @@ export function importScreenedCatalogCandidatesAction(input: {
       action: "import",
       entity: "catalog_intake",
       entity_id: "batch",
-      detail: `目录筛选入库 ${created} 条（跳过重复）`,
+      detail: `目录入库 ${created} 条（跳过重复）`,
     },
   );
 
