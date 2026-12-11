@@ -32,6 +32,7 @@ export const HUB_NAV: HubNavGroup[] = [
     label: "① 选品",
     children: [
       { href: "/hub/market/etsy-1688", label: "Etsy全类目·1688指令" },
+      { href: "/hub/product-list", label: "产品列表" },
       { href: "/hub/market", label: "类目研究(辅助)" },
     ],
   },
@@ -101,9 +102,9 @@ export const HUB_NAV_LEAVES: HubNavChild[] = HUB_NAV.flatMap((group) => {
 export const HUB_JOURNEY = [
   {
     step: 1,
-    title: "Etsy 全类目筛选",
-    href: "/hub/market/etsy-1688",
-    blurb: "选叶子类目，一键生成 1688 采购助手指令",
+    title: "选品 · 类目指令与产品列表",
+    href: "/hub/product-list",
+    blurb: "导入供应链店铺全量产品，归入 Etsy 三级类目并生成开店模板",
   },
   {
     step: 2,
@@ -151,7 +152,11 @@ export function findHubGroupId(pathname: string): string | null {
     ) {
       return group.id;
     }
-    if (group.id === "select" && pathname.startsWith("/hub/market")) {
+    if (
+      group.id === "select" &&
+      (pathname.startsWith("/hub/market") ||
+        pathname.startsWith("/hub/product-list"))
+    ) {
       return group.id;
     }
     if (

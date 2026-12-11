@@ -14,6 +14,7 @@ import {
   updateLocalHubState,
   type HubRecordCounts,
 } from "@/lib/hub/browser-store";
+import { buildShopTemplates } from "@/lib/hub/supply-product-list";
 import type {
   CostBreakdown,
   EvidenceEntityType,
@@ -24,6 +25,7 @@ import type {
   ProductCategoryTag,
   ProductLifecycleStatus,
   Supplier,
+  SupplyListProduct,
 } from "@/lib/hub/types";
 
 export function getHubSnapshot() {
@@ -1636,4 +1638,92 @@ export async function createFacebookAdFromCatalogAction(input: {
       input.campaign?.trim() ||
       `FB-${category}-${new Date().toISOString().slice(0, 10)}`,
   });
+}
+
+/** Replace or merge a supply-store product import + rebuild shop templates. */
+export function importSupplyProductsAction(input: {
+  products: SupplyListProduct[];
+  mode: "replace_batch" | "append";
+  shop_label?: string;
+}) {
+  const rows = input.products.filter((p) => p.title?.trim());
+  if (!rows.length) {
+    return { ok: false as const, error: "没有可导入的产品行" };
+  }
+
+  let saved = 0;
+  updateLocalHubState(
+    (state) => {
+      if (!Array.isArray(state.supply_products)) state.supply_products = [];
+      if (!Array.isArray(state.shop_templates)) state.shop_templates = [];
+
+      if (input.mode === "replace_batch") {
+        const batchIds = new Set(rows.map((r) => r.batch_id));
+        state.supply_products = state.supply_products.filter(
+          (p) => !batchIds.has(p.batch_id),
+        );
+      }
+
+      const byOffer = new Set(
+        state.supply_products
+          .map((p) => p.offer_id || p.offer_url)
+          .filter(Boolean),
+      );
+      for (const row of rows) {
+        const key = row.offer_id || row.offer_url;
+        if (key && byOffer.has(key)) continue;
+        if (key) byOffer.add(key);
+        state.supply_products.unshift(row);
+        saved += 1;
+      }
+      // Cap local storage pressure
+      state.supply_products = state.supply_products.slice(0, 5000);
+      state.shop_templates = buildShopTemplates(state.supply_products);
+    },
+    {
+      actor: "供应链运营",
+      action: "import",
+      entity: "supply_product",
+      entity_id: rows[0]?.batch_id || "batch",
+      detail: `导入供应链产品 ${rows.length} 行（店铺 ${input.shop_label || rows[0]?.shop_label || ""}）`,
+    },
+  );
+
+  return { ok: true as const, saved, total: rows.length };
+}
+
+export function clearSupplyProductsAction() {
+  updateLocalHubState(
+    (state) => {
+      state.supply_products = [];
+      state.shop_templates = [];
+    },
+    {
+      actor: "供应链运营",
+      action: "delete",
+      entity: "supply_product",
+      entity_id: "all",
+      detail: "清空产品列表与店铺模板",
+    },
+  );
+  return { ok: true as const };
+}
+
+export function rebuildShopTemplatesAction() {
+  let count = 0;
+  updateLocalHubState(
+    (state) => {
+      const products = state.supply_products ?? [];
+      state.shop_templates = buildShopTemplates(products);
+      count = state.shop_templates.length;
+    },
+    {
+      actor: "供应链运营",
+      action: "update",
+      entity: "shop_template",
+      entity_id: "rebuild",
+      detail: "按三级类目+工艺重建店铺模板",
+    },
+  );
+  return { ok: true as const, count };
 }
