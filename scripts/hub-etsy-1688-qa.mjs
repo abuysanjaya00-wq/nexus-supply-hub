@@ -176,20 +176,36 @@ async function main() {
     dig.slice(0, 160).replace(/\n/g, " | "),
   );
 
-  // restricted - baby
-  await page.fill(".etsy-search-bar input", "Baby");
+  // kids categories are allowed — brief should generate, not block
+  await page.fill(".etsy-search-bar input", "Boys' Clothing");
   await page.waitForTimeout(400);
   await page.locator(".etsy-hit").first().click({ timeout: 10000 });
   await page.waitForTimeout(400);
-  const baby = await page.locator(".etsy-brief-pre").innerText();
-  const babySel = await page.locator(".etsy-selected-body").innerText();
+  const boys = await page.locator(".etsy-brief-pre").innerText();
+  const boysSel = await page.locator(".etsy-selected-body").innerText();
   record(
-    "T12",
-    "受限类目提示",
-    /不进入采购开发|儿童|食品接触|IP|含镍|暂不开发/.test(baby + babySel)
+    "T12a",
+    "儿童类目可生成指令",
+    /搜：/.test(boys) && !/暂不开发|不进入采购开发/.test(boys + boysSel)
       ? "PASS"
       : "FAIL",
-    (babySel + " | " + baby).slice(0, 200).replace(/\n/g, " | "),
+    (boysSel + " | " + boys).slice(0, 200).replace(/\n/g, " | "),
+  );
+
+  // food-contact remains restricted
+  await page.fill(".etsy-search-bar input", "Lunch Bags");
+  await page.waitForTimeout(400);
+  await page.locator(".etsy-hit").first().click({ timeout: 10000 });
+  await page.waitForTimeout(400);
+  const food = await page.locator(".etsy-brief-pre").innerText();
+  const foodSel = await page.locator(".etsy-selected-body").innerText();
+  record(
+    "T12b",
+    "食品接触类目仍受限",
+    /食品接触|暂不开发|不进入采购开发/.test(food + foodSel)
+      ? "PASS"
+      : "FAIL",
+    (foodSel + " | " + food).slice(0, 200).replace(/\n/g, " | "),
   );
 
   // copy button
