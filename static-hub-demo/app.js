@@ -16,9 +16,6 @@
       items: [
         ["#/hub/market", "Etsy 全类目研究"],
         ["#/hub/market/etsy-1688", "1688 采购指令"],
-        ["#/hub/competitors", "市场与竞品分析"],
-        ["#/hub/opportunities", "产品机会池"],
-        ["#/hub/craft", "工艺研究"],
       ],
     },
     {
@@ -88,6 +85,9 @@
 
   /** Still served by renderBody; hidden from sidebar in phase 1. */
   const LEGACY_HIDDEN_ROUTES = [
+    "#/hub/competitors",
+    "#/hub/opportunities",
+    "#/hub/craft",
     "#/hub/partner-catalog",
     "#/hub/albums",
     "#/hub/customers/whatsapp",

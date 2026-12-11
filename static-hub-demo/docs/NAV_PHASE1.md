@@ -21,9 +21,9 @@
 | 工作台 | `#/hub` | 经营中枢 | 工作台 | 是 |
 | ① 选品 / Etsy全类目·1688指令 | `#/hub/market/etsy-1688` | 选品中心 | 1688 采购指令 | 是 |
 | ① 选品 / 类目研究 | `#/hub/market` | 选品中心 | Etsy 全类目研究 | 是 |
-| 设置 / 竞品 | `#/hub/competitors` | 选品中心 | 市场与竞品分析 | 是 |
-| 设置 / 机会 | `#/hub/opportunities` | 选品中心 | 产品机会池 | 是 |
-| 设置 / 工艺 | `#/hub/craft` | 选品中心 | 工艺研究 | 是 |
+| 设置 / 竞品 | `#/hub/competitors` | （侧栏隐藏） | — | **路由保留** |
+| 设置 / 机会 | `#/hub/opportunities` | （侧栏隐藏） | — | **路由保留** |
+| 设置 / 工艺 | `#/hub/craft` | （侧栏隐藏） | — | **路由保留** |
 | ① 选品 / 产品列表 | `#/hub/product-list` | 供应链中心 | 产品总库 | 是 |
 | ② 目录入库 / 目录入库 | `#/hub/catalog-intake` | 供应链中心 | 目录入库 | 是 |
 | ② / 产品核实 | `#/hub/products` | 供应链中心 | 产品核实 | 是 |
@@ -56,7 +56,7 @@
 | 已实现 | 工作台、Etsy 类目树与 1688 短指令、产品总库导入、目录入库筛选、产品核实、供应商、询盘草稿、报价、成本、合作目录打印、Catalog Pro、图册、卖家预览、FB/Etsy 广告草稿、线索、问卷、WhatsApp/邮箱客户表、推送、跟进、多店铺规划全套、素材唯一归属规则、数据备份/设置/证据/日志、竞品/机会/工艺列表 |
 | 部分实现 | 客户档案（第一阶段仅统一列表展示，联系方式类型列；未做 Partner_ID 关联改造）、产品总库与正式产品仍是两套数组（`supply` / `products`，第二阶段再统一 Product_ID）、询盘报价跟进尚未强制 Partner_ID |
 | 空占位（新） | 客户需求；订单管理；采购审批；生产进度；国际物流；售后记录 |
-| 侧栏隐藏但可用 | `#/hub/partner-catalog`、`#/hub/albums`、`#/hub/customers/whatsapp`、`#/hub/customers/email` |
+| 侧栏隐藏但可用 | `#/hub/competitors`、`#/hub/opportunities`、`#/hub/craft`、`#/hub/partner-catalog`、`#/hub/albums`、`#/hub/customers/whatsapp`、`#/hub/customers/email` |
 
 ## 第二阶段（未做）
 
