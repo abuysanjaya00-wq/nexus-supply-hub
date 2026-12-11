@@ -2,78 +2,96 @@
   const KEY = "csh-static-hub-v1";
   const TARGET = 100;
 
+  /**
+   * Phase-1 sidebar only. Routes listed in LEGACY_HIDDEN_ROUTES stay implemented
+   * and reachable by URL; they are intentionally omitted from the sidebar.
+   */
   const NAV = [
-    { label: "工作台", href: "#/hub" },
     {
-      label: "① 选品",
+      label: "经营中枢",
+      items: [["#/hub", "工作台"]],
+    },
+    {
+      label: "选品中心",
       items: [
-        ["#/hub/market/etsy-1688", "Etsy全类目·1688指令"],
-        ["#/hub/product-list", "产品列表"],
-        ["#/hub/market", "类目研究(辅助)"],
+        ["#/hub/market", "Etsy 全类目研究"],
+        ["#/hub/market/etsy-1688", "1688 采购指令"],
       ],
     },
     {
-      label: "② 目录入库",
+      label: "供应链中心",
       items: [
+        ["#/hub/product-list", "产品总库"],
         ["#/hub/catalog-intake", "目录入库"],
         ["#/hub/products", "产品核实"],
-        ["#/hub/suppliers", "供应商"],
-        ["#/hub/inquiries", "询盘工作台"],
-        ["#/hub/quotes", "报价"],
+        ["#/hub/suppliers", "供应商管理"],
+        ["#/hub/inquiries", "询盘管理"],
         ["#/hub/costs", "成本利润"],
       ],
     },
     {
-      label: "③ 合作目录",
-      items: [
-        ["#/hub/partner-catalog", "产品目录管理"],
-        ["#/hub/partner-catalog/pro", "Catalog Pro 选品报价画册"],
-        ["#/hub/albums", "产品图册"],
-        ["#/seller", "卖家预览"],
-      ],
-    },
-    {
-      label: "④ 广告获客",
-      items: [
-        ["#/hub/ads/facebook", "Facebook广告图"],
-        ["#/hub/ads/etsy", "Etsy合作广告"],
-        ["#/hub/leads", "广告线索"],
-        ["#/hub/leads/survey", "合作问卷登记"],
-      ],
-    },
-    {
-      label: "⑤ 客户",
-      items: [
-        ["#/hub/customers/whatsapp", "WhatsApp客户"],
-        ["#/hub/customers/email", "邮箱客户"],
-        ["#/hub/pushes", "目录推送"],
-        ["#/hub/follow-ups", "跟进"],
-      ],
-    },
-    {
-      label: "Etsy 多店铺规划",
+      label: "Etsy 合作目录",
       items: [
         ["#/hub/portfolio", "多店铺总览"],
         ["#/hub/portfolio/classify", "产品分类池"],
         ["#/hub/portfolio/markets", "细分市场分析"],
         ["#/hub/portfolio/stores", "店铺规划"],
         ["#/hub/portfolio/assign", "产品唯一分配"],
-        ["#/hub/portfolio/media", "产品图片素材中心"],
+        ["#/hub/portfolio/media", "图片素材中心"],
         ["#/hub/portfolio/brand", "品牌视觉工作室"],
+        ["#/hub/partner-catalog/pro", "Catalog Pro 画册"],
+        ["#/seller", "卖家预览"],
       ],
     },
     {
-      label: "设置",
+      label: "招商获客",
+      items: [
+        ["#/hub/ads/facebook", "Facebook 广告素材"],
+        ["#/hub/ads/etsy", "Etsy 合作广告"],
+        ["#/hub/leads", "招商线索"],
+        ["#/hub/leads/survey", "合作问卷"],
+      ],
+    },
+    {
+      label: "客户与报价",
+      items: [
+        ["#/hub/customers", "客户档案"],
+        ["#/hub/customers/needs", "客户需求"],
+        ["#/hub/pushes", "目录推送"],
+        ["#/hub/quotes", "报价管理"],
+        ["#/hub/follow-ups", "客户跟进"],
+      ],
+    },
+    {
+      label: "合作订单",
+      items: [
+        ["#/hub/orders", "订单管理"],
+        ["#/hub/orders/purchase", "采购审批"],
+        ["#/hub/orders/production", "生产进度"],
+        ["#/hub/orders/logistics", "国际物流"],
+        ["#/hub/orders/after-sales", "售后记录"],
+      ],
+    },
+    {
+      label: "系统设置",
       items: [
         ["#/hub/settings/data", "数据备份"],
         ["#/hub/settings/access", "本机设置"],
         ["#/hub/settings/evidence", "证据审核"],
         ["#/hub/settings/audit", "操作日志"],
-        ["#/hub/competitors", "竞品(辅助)"],
-        ["#/hub/opportunities", "机会(辅助)"],
-        ["#/hub/craft", "工艺(辅助)"],
       ],
     },
+  ];
+
+  /** Still served by renderBody; hidden from sidebar in phase 1. */
+  const LEGACY_HIDDEN_ROUTES = [
+    "#/hub/competitors",
+    "#/hub/opportunities",
+    "#/hub/craft",
+    "#/hub/partner-catalog",
+    "#/hub/albums",
+    "#/hub/customers/whatsapp",
+    "#/hub/customers/email",
   ];
 
   const ui = {
@@ -501,42 +519,49 @@
 
   function pageMeta(path) {
     const map = {
-      "#/hub": ["工作台", "一条线做完：选品、目录入库、合作目录、广告、问卷客户。"],
-      "#/hub/market/etsy-1688": ["Etsy 全类目 · 1688 指令", "按官方卖家类目树选择各级细分类目，生成精准短指令。系统不登录、不爬取 1688。"],
-      "#/hub/product-list": ["产品列表", "导入供应链店铺产品，按 Etsy 三级类目查看，并生成开店模板。"],
-      "#/hub/market": ["类目研究", "浏览完整 Etsy 一级到末级类目分布，结论需人工确认。"],
+      "#/hub": ["工作台", "1688 研究 → 产品总库 → 核实核算 → 多店铺唯一分配 → 素材包 → 客户目录 → 招商 → 报价 → 合作订单（人工审批）。"],
+      "#/hub/market/etsy-1688": ["1688 采购指令", "按官方卖家类目树选择细分类目，生成精准短指令。系统不登录、不爬取 1688。"],
+      "#/hub/product-list": ["产品总库", "供应链采集入库。按 Etsy 类目查看；第二阶段再与正式产品统一 Product_ID。"],
+      "#/hub/market": ["Etsy 全类目研究", "浏览完整 Etsy 一级到末级类目分布，结论需人工确认。"],
       "#/hub/catalog-intake": ["目录入库", "粘贴或上传 CSV/TXT 目录。系统存档候选，并标出推荐、不推荐、待核实。"],
       "#/hub/products": ["产品核实", "正式产品库。核实后可批准进入合作目录。"],
-      "#/hub/suppliers": ["供应商", "内部供应商名录。联系方式不进入卖家目录。"],
-      "#/hub/inquiries": ["询盘工作台", "生成询盘草稿，由你人工复制发送。"],
-      "#/hub/quotes": ["报价", "记录供应商报价，供核价使用。"],
+      "#/hub/suppliers": ["供应商管理", "内部供应商名录。联系方式不进入卖家目录。"],
+      "#/hub/inquiries": ["询盘管理", "生成询盘草稿，由你人工复制发送。第二阶段关联 Partner_ID。"],
+      "#/hub/quotes": ["报价管理", "记录报价供核价与客户沟通。第二阶段关联 Partner_ID。"],
       "#/hub/costs": ["成本利润", "按进价、运费、费用和售价估算毛利。"],
-      "#/hub/partner-catalog": ["产品目录管理", "按类目筛选已批准产品，并可打印分享稿。"],
-      "#/hub/partner-catalog/pro": ["Catalog Pro 选品报价画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。与 Hub 同页，不另开网页。"],
-      "#/hub/albums": ["产品图册", "已上架产品的图册卡片，供合作卖家浏览。"],
-      "#/seller": ["卖家预览", "合作卖家看到的目录预览。不含内部采购链接。"],
-      "#/hub/ads/facebook": ["Facebook 广告图", "用已上架产品生成吸引 Etsy 卖家的素材草稿。"],
+      "#/hub/partner-catalog": ["产品目录管理", "按类目筛选已批准产品，并可打印分享稿。（侧栏已隐藏，路由保留）"],
+      "#/hub/partner-catalog/pro": ["Catalog Pro 画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。"],
+      "#/hub/albums": ["产品图册", "已上架产品的图册卡片。（侧栏已隐藏，路由保留）"],
+      "#/seller": ["卖家预览", "合作卖家看到的目录预览。不含内部采购链接；不另建产品库。"],
+      "#/hub/ads/facebook": ["Facebook 广告素材", "用已上架产品生成吸引 Etsy 卖家的素材草稿。不自动发布。"],
       "#/hub/ads/etsy": ["Etsy 合作广告", "面向合作卖家的广告文案草稿，需人工发布。"],
-      "#/hub/leads": ["广告线索", "登记来自广告的合作意向。"],
-      "#/hub/leads/survey": ["合作问卷登记", "登记国家、邮箱、WhatsApp，并转入客户。"],
-      "#/hub/customers/whatsapp": ["WhatsApp 客户", "有 WhatsApp 的合作客户。消息需人工发送。"],
-      "#/hub/customers/email": ["邮箱客户", "用邮箱跟进的合作客户。"],
+      "#/hub/leads": ["招商线索", "登记来自广告的合作意向。第二阶段统一关联客户档案。"],
+      "#/hub/leads/survey": ["合作问卷", "登记国家、邮箱、WhatsApp，并转入客户档案。"],
+      "#/hub/customers": ["客户档案", "WhatsApp 与邮箱客户统一列表；按联系方式类型区分。旧分路由仍可访问。"],
+      "#/hub/customers/needs": ["客户需求", "第一阶段导航占位。第二阶段承接需求单并关联客户档案。"],
+      "#/hub/customers/whatsapp": ["WhatsApp 客户", "旧入口保留。请优先使用客户档案。"],
+      "#/hub/customers/email": ["邮箱客户", "旧入口保留。请优先使用客户档案。"],
       "#/hub/pushes": ["目录推送", "记录已同意接收目录的推送。系统不自动发送。"],
-      "#/hub/follow-ups": ["跟进", "客户跟进事项。"],
+      "#/hub/follow-ups": ["客户跟进", "客户跟进事项。第二阶段关联 Partner_ID。"],
       "#/hub/portfolio": ["多店铺总览", "正式产品库唯一来源；一个产品只能归属一家店铺。"],
-      "#/hub/portfolio/classify": ["产品分类池", "原始导入字段与分类结果分开。当前仅人工编辑，不宣称 AI 自动识别。"],
+      "#/hub/portfolio/classify": ["产品分类池", "原始导入字段与分类结果分开。当前仅人工编辑。"],
       "#/hub/portfolio/markets": ["细分市场分析", "人工维护候选市场。店铺数量不预写死。"],
       "#/hub/portfolio/stores": ["店铺规划", "独立店铺编号。Logo 与 Banner 仅人工登记。"],
-      "#/hub/portfolio/assign": ["产品唯一分配", "一个产品只能有一个正式归属店铺。二次分配会被拒绝。"],
-      "#/hub/portfolio/media": ["产品图片素材中心", "素材元数据关联产品。未授权不得提供给卖家。当前版本登记元数据，不存图片文件。"],
+      "#/hub/portfolio/assign": ["产品唯一分配", "一个 Product_ID 只能有一个正式归属店铺。二次分配会被拒绝。"],
+      "#/hub/portfolio/media": ["图片素材中心", "素材元数据关联 Product_ID。未授权不得提供给卖家。"],
       "#/hub/portfolio/brand": ["品牌视觉工作室", "每店独立品牌资料。生成服务未连接。"],
-      "#/hub/settings/data": ["数据备份", "导出或导入本机浏览器中的 JSON 备份。"],
+      "#/hub/orders": ["订单管理", "第一阶段导航占位。合作订单须人工批准，不自动采购。"],
+      "#/hub/orders/purchase": ["采购审批", "第一阶段导航占位。采购须人工审批。"],
+      "#/hub/orders/production": ["生产进度", "第一阶段导航占位。"],
+      "#/hub/orders/logistics": ["国际物流", "第一阶段导航占位。"],
+      "#/hub/orders/after-sales": ["售后记录", "第一阶段导航占位。"],
+      "#/hub/settings/data": ["数据备份", "导出或导入本机浏览器中的 JSON 备份。导航改造不会自动清空数据。"],
       "#/hub/settings/access": ["本机设置", "业务数据保存在这台浏览器；当前静态版没有服务器账号。"],
       "#/hub/settings/evidence": ["证据审核", "登记证据说明并标记审核结果。"],
       "#/hub/settings/audit": ["操作日志", "本机操作记录，时间按上海时区显示。"],
-      "#/hub/competitors": ["竞品", "人工记录竞品观察。"],
-      "#/hub/opportunities": ["机会", "人工记录选品机会。"],
-      "#/hub/craft": ["工艺", "工艺说明，供选品和询盘参考。"],
+      "#/hub/competitors": ["市场与竞品分析", "人工记录竞品与市场观察。"],
+      "#/hub/opportunities": ["产品机会池", "人工记录选品机会。"],
+      "#/hub/craft": ["工艺研究", "工艺说明，供选品和询盘参考。"],
     };
     return map[path] || ["页面", ""];
   }
@@ -576,7 +601,7 @@
           <header class="top">
             <div>
               <button type="button" class="btn ghost menu-btn no-print" data-act="menu">菜单</button>
-              <p class="eyebrow">选品 → 询盘 → 目录 → 广告 → 获客</p>
+              <p class="eyebrow">选品 → 供应链 → 合作目录 → 招商 → 客户报价 → 合作订单</p>
               <h2>${esc(title)}</h2>
               <p class="lede">${esc(lede)}</p>
             </div>
@@ -595,20 +620,21 @@
           <a class="btn" href="#/hub">进入平台</a>
         </header>
         <section class="landing-hero">
-          <p class="kicker">选品 → 询盘 → 目录 → 广告 → 获客</p>
+          <p class="kicker">选品 → 供应链 → 合作目录 → 招商 → 客户报价 → 合作订单</p>
           <h1>ChinaSupply Hub</h1>
-          <p class="lede">ChinaSupply Hub 静态前端。市场发现、目录筛选、合作图册、广告草稿和客户登记都在本机完成，不自动外发。</p>
+          <p class="lede">经营中枢静态前端。市场发现、目录筛选、多店铺规划、招商草稿和客户登记都在本机完成，不自动外发、不自动采购。</p>
           <div class="hero-actions">
             <a class="btn" href="#/hub">打开工作台</a>
-            <a class="btn ghost" href="#/hub/partner-catalog/pro">打开合作目录 · Catalog Pro</a>
-            <a class="btn ghost" href="#/hub/product-list">从产品列表开始</a>
+            <a class="btn ghost" href="#/hub/partner-catalog/pro">Catalog Pro 画册</a>
+            <a class="btn ghost" href="#/hub/product-list">进入产品总库</a>
           </div>
           <div class="journey-mini">
-            <article><span class="badge accent">1</span><strong>选品</strong><p>类目指令与产品列表</p></article>
-            <article><span class="badge accent">2</span><strong>目录入库</strong><p>筛选推荐与不推荐</p></article>
-            <article><span class="badge accent">3</span><strong>合作目录</strong><p>上架后打印分享稿</p></article>
-            <article><span class="badge accent">4</span><strong>广告</strong><p>生成 Facebook 草稿</p></article>
-            <article><span class="badge accent">5</span><strong>客户</strong><p>问卷登记到 WhatsApp</p></article>
+            <article><span class="badge accent">1</span><strong>选品中心</strong><p>类目研究与 1688 指令</p></article>
+            <article><span class="badge accent">2</span><strong>供应链</strong><p>总库 · 核实 · 成本</p></article>
+            <article><span class="badge accent">3</span><strong>合作目录</strong><p>多店铺唯一分配</p></article>
+            <article><span class="badge accent">4</span><strong>招商获客</strong><p>广告素材与问卷</p></article>
+            <article><span class="badge accent">5</span><strong>客户报价</strong><p>档案 · 推送 · 跟进</p></article>
+            <article><span class="badge accent">6</span><strong>合作订单</strong><p>人工审批采购</p></article>
           </div>
         </section>
       </div>`;
@@ -628,12 +654,16 @@
 
   function viewHub() {
     const steps = [
-      ["#/hub/product-list", "1", "选品 · 类目指令与产品列表", "导入供应链店铺产品，归入 Etsy 三级类目"],
-      ["#/hub/partner-catalog/pro", "3b", "合作目录 · Catalog Pro 画册", "粘贴或导入 1688 表格，算价、归类、导出合作画册"],
-      ["#/hub/catalog-intake", "2", "目录入库 · Etsy 适合度筛选", "粘贴目录，区分推荐与不推荐"],
-      ["#/hub/partner-catalog", "3", "上架合作目录 · 打印分享稿", "按类目筛选，打印给合作卖家"],
-      ["#/hub/ads/facebook", "4", "生成 Facebook 广告图", "用已上架产品生成素材草稿"],
-      ["#/hub/leads/survey", "5", "问卷获客 · WhatsApp 客户", "登记国家、邮箱、WhatsApp"],
+      ["#/hub/market/etsy-1688", "1", "1688 研究与采购指令", "类目树生成短指令，站外人工选品"],
+      ["#/hub/product-list", "2", "产品总库", "采集入库，按 Etsy 类目整理"],
+      ["#/hub/products", "3", "产品核实与成本", "核实批准，并到成本利润核算"],
+      ["#/hub/portfolio/assign", "4", "多店铺唯一分配", "一个 Product_ID 只归属一家店"],
+      ["#/hub/portfolio/media", "5", "图片素材包", "授权素材才能提供给卖家"],
+      ["#/hub/partner-catalog/pro", "6", "客户专属目录 / Catalog Pro", "画册与合作目录展示"],
+      ["#/hub/ads/facebook", "7", "Facebook 招商", "素材草稿，不自动发布"],
+      ["#/hub/customers", "8", "合作卖家 · 客户档案", "WhatsApp / 邮箱统一管理"],
+      ["#/hub/quotes", "9", "询价报价", "人工报价；第二阶段关联 Partner_ID"],
+      ["#/hub/orders", "10", "合作订单 · 人工采购审批", "不自动采购，须人工批准"],
     ];
     const cards = steps
       .map(
@@ -650,13 +680,13 @@
       <div class="grid-2">
         <section class="panel"><h3>使用说明</h3>
           <ol>
-            <li>在「Etsy全类目」复制 1688 采购指令，到站外人工选品。</li>
-            <li>拿到目录后，在「目录入库」粘贴或上传 CSV/TXT，区分推荐与不推荐。</li>
-            <li>核实并批准产品后，在合作目录打印分享稿，或打开 Catalog Pro 做选品报价画册。</li>
-            <li>用已上架产品生成 Facebook 广告图草稿。</li>
-            <li>卖家问卷登记后转入客户管理。消息由你人工发送。</li>
+            <li>选品中心完成类目研究，复制 1688 采购指令并站外人工采集。</li>
+            <li>供应链中心写入产品总库、目录入库、核实与成本核算。</li>
+            <li>Etsy 合作目录做多店铺规划与唯一分配，整理素材与 Catalog Pro 画册。</li>
+            <li>招商获客生成广告素材草稿；问卷转入客户档案。</li>
+            <li>客户与报价跟进需求；合作订单须人工采购审批，系统不自动外发、不自动采购。</li>
           </ol>
-          <p class="muted">系统不会自动登录或爬取 1688。</p>
+          <p class="muted">侧栏隐藏的旧路由仍可直接打开，功能未删除。详见 docs/NAV_PHASE1.md。</p>
         </section>
         <section class="panel"><h3>最近操作</h3>
           ${auditRows ? `<ul class="list">${auditRows}</ul>` : `<p class="empty">还没有操作。可先载入示例数据。</p>`}
@@ -1104,11 +1134,57 @@
     </section>`;
   }
 
-  function customerTable(list) {
+  function contactTypes(c) {
+    const types = [];
+    if (c.whatsapp) types.push("WhatsApp");
+    if (c.email) types.push("邮箱");
+    if (!types.length) types.push("未填联系方式");
+    return types.join(" · ");
+  }
+
+  function customerTable(list, opts = {}) {
+    const showType = !!opts.showType;
     const rows = list
-      .map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.country)}</td><td>${esc(c.email)}</td><td>${esc(c.whatsapp || "—")}</td><td>${esc(c.note)}</td></tr>`)
+      .map((c) => `<tr>
+        <td>${esc(c.name)}<div class="meta">${esc(c.id || "")}</div></td>
+        <td>${esc(c.country)}</td>
+        ${showType ? `<td><span class="badge accent">${esc(contactTypes(c))}</span></td>` : ""}
+        <td>${esc(c.email || "—")}</td>
+        <td>${esc(c.whatsapp || "—")}</td>
+        <td>${esc(c.note)}</td>
+      </tr>`)
       .join("");
-    return `<section class="panel"><div class="table-wrap"><table><thead><tr><th>客户</th><th>国家</th><th>邮箱</th><th>WhatsApp</th><th>备注</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">暂无客户</td></tr>`}</tbody></table></div></section>`;
+    const cols = showType ? 6 : 5;
+    return `<section class="panel"><div class="table-wrap"><table><thead><tr>
+      <th>客户</th><th>国家</th>${showType ? "<th>联系方式类型</th>" : ""}<th>邮箱</th><th>WhatsApp</th><th>备注</th>
+    </tr></thead><tbody>${rows || `<tr><td colspan="${cols}" class="empty">暂无客户</td></tr>`}</tbody></table></div></section>`;
+  }
+
+  function viewCustomerArchive() {
+    return `<section class="panel">
+      <p class="muted">统一客户档案（第一阶段）。仍读取同一 <code>customers</code> 数组，未改 ID。旧路由 WhatsApp / 邮箱客户仍可用。</p>
+      <div class="row">
+        <a class="btn ghost small" href="#/hub/customers/whatsapp">旧入口 · WhatsApp</a>
+        <a class="btn ghost small" href="#/hub/customers/email">旧入口 · 邮箱</a>
+      </div>
+    </section>
+    ${customerTable(state.customers, { showType: true })}`;
+  }
+
+  function viewPhasePlaceholder(name, notes) {
+    return `<section class="panel">
+      <div class="callout">
+        <strong>第一阶段：导航占位</strong>
+        <p>「${esc(name)}」入口已进入新侧栏。现有功能与数据未删除；业务实现放在第二阶段。</p>
+      </div>
+      <p>${esc(notes || "")}</p>
+      <p class="muted">说明见 docs/NAV_PHASE1.md。合作订单相关能力必须人工审批，不会自动采购或外发。</p>
+      <div class="row">
+        <a class="btn ghost" href="#/hub">返回工作台</a>
+        <a class="btn ghost" href="#/hub/customers">客户档案</a>
+        <a class="btn ghost" href="#/hub/portfolio">多店铺总览</a>
+      </div>
+    </section>`;
   }
 
   function viewPushes() {
@@ -1364,10 +1440,32 @@
       case "#/hub/ads/etsy": return viewEtsyAds();
       case "#/hub/leads": return viewLeads();
       case "#/hub/leads/survey": return viewSurvey();
+      case "#/hub/customers": return viewCustomerArchive();
+      case "#/hub/customers/needs":
+        return viewPhasePlaceholder(
+          "客户需求",
+          "将承接卖家需求单，并与客户档案、报价、跟进关联。当前不写入新数据结构。",
+        );
       case "#/hub/customers/whatsapp": return customerTable(state.customers.filter((c) => c.whatsapp));
       case "#/hub/customers/email": return customerTable(state.customers.filter((c) => c.email));
       case "#/hub/pushes": return viewPushes();
       case "#/hub/follow-ups": return viewFollowups();
+      case "#/hub/orders":
+        return viewPhasePlaceholder(
+          "订单管理",
+          "合作订单总览。须人工批准后才进入采购；不自动下单。",
+        );
+      case "#/hub/orders/purchase":
+        return viewPhasePlaceholder(
+          "采购审批",
+          "人工审批采购请求。系统不会自动采购。",
+        );
+      case "#/hub/orders/production":
+        return viewPhasePlaceholder("生产进度", "登记生产与交期进度。");
+      case "#/hub/orders/logistics":
+        return viewPhasePlaceholder("国际物流", "登记国际物流与轨迹备注。");
+      case "#/hub/orders/after-sales":
+        return viewPhasePlaceholder("售后记录", "登记售后与处理结果。");
       case "#/hub/portfolio": return viewPortfolio();
       case "#/hub/portfolio/classify": return viewClassify();
       case "#/hub/portfolio/markets": return viewMarkets();

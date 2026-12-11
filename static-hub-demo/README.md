@@ -2,7 +2,9 @@
 
 纯 HTML / CSS / JS，无需 Node、无需 Vercel。业务数据保存在当前浏览器的 `localStorage`。
 
-Catalog Pro 已合并进同一个 Hub 页面（合作目录路由），不再单独打开第二个网页。
+侧栏已按六大工作区重组（第一阶段）。映射与验收见 `docs/NAV_PHASE1.md`。旧路由仍可访问；导航隐藏不等于功能删除。
+
+Catalog Pro 在 Hub 内：`#/hub/partner-catalog/pro`。
 
 ## 本地打开
 

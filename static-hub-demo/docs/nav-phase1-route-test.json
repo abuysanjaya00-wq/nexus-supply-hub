@@ -1,0 +1,22 @@
+{
+  "navGroups": [
+    "经营中枢",
+    "选品中心",
+    "供应链中心",
+    "Etsy 合作目录",
+    "招商获客",
+    "客户与报价",
+    "合作订单",
+    "系统设置"
+  ],
+  "routeCount": 43,
+  "failedCount": 0,
+  "failed": [],
+  "storageKeysBefore": [],
+  "storageKeysAfter": [
+    "b2b_fx_v6",
+    "b2b_pricing_config_v6"
+  ],
+  "storageKeysUnchanged": false,
+  "pageErrors": []
+}
