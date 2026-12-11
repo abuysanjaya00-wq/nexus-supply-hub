@@ -135,6 +135,214 @@ export type HubProduct = {
   image_source_note?: string;
   /** Public visitor may see teaser card when listed */
   public_teaser?: boolean;
+
+  /**
+   * Raw supply-export snapshot. Never overwritten by classification/AI.
+   * offer_id is the primary dedupe key when present.
+   */
+  source_raw?: ProductSourceRaw;
+  /** Rule/model classification — separate from source_raw / materials. */
+  classification?: ProductClassification;
+  /** Formal store assignment (single store only). */
+  assigned_store_id?: string | null;
+  assigned_section_id?: string | null;
+  assignment_status?: ProductAssignmentStatus;
+  /** Non-binding recommended store ids (suggestions only). */
+  proposed_store_ids?: string[];
+};
+
+/** Immutable-ish import fields from 1688-style store export. */
+export type ProductSourceRaw = {
+  title: string;
+  offer_id: string;
+  offer_url: string;
+  image_url: string;
+  price: string;
+  dropship_price: string;
+  sales: string;
+  reviews: string;
+  monthly_orders: string;
+  monthly_dropship: string;
+  ship_time: string;
+  listed_at: string;
+  source_category: string;
+  tags: string;
+};
+
+export type ClassificationReviewStatus =
+  | "未分类"
+  | "待分析"
+  | "待审核"
+  | "已确认"
+  | "需修正"
+  | "已淘汰";
+
+export type ProductClassification = {
+  l1: string;
+  l2: string;
+  l3: string;
+  use_case: string;
+  scene: string;
+  audience: string;
+  style: string;
+  material: string;
+  craft: string;
+  personalized: "是" | "否" | "未核实";
+  customizable: "是" | "否" | "未核实";
+  bundle_fit: "是" | "否" | "未核实";
+  logistics: string;
+  confidence: "high" | "medium" | "low" | "";
+  rationale: string;
+  pending_fields: string[];
+  review_status: ClassificationReviewStatus;
+  /** Explicit engine label — never claim AI when rules-only. */
+  engine: "rules-v0" | "manual" | "model";
+  engine_version: string;
+  analyzed_at: string | null;
+  history: Array<{
+    at: string;
+    by: string;
+    note: string;
+    snapshot: Partial<ProductClassification>;
+  }>;
+};
+
+export type ProductAssignmentStatus =
+  | "unassigned"
+  | "proposed"
+  | "assigned"
+  | "blocked";
+
+export type MarketReviewStatus =
+  | "草稿"
+  | "待审核"
+  | "已确认"
+  | "已暂停"
+  | "已合并";
+
+export type PortfolioMarket = {
+  market_id: string;
+  name: string;
+  positioning: string;
+  audience: string;
+  l1: string;
+  l2: string;
+  l3: string;
+  product_ids: string[];
+  analysis_notes: string;
+  review_status: MarketReviewStatus;
+  created_at: string;
+  updated_at: string;
+  is_test?: boolean;
+};
+
+export type PortfolioStoreStatus =
+  | "候选"
+  | "规划中"
+  | "已确认"
+  | "已暂停";
+
+export type PortfolioStoreSection = {
+  section_id: string;
+  name: string;
+  notes: string;
+};
+
+export type PortfolioStore = {
+  store_id: string;
+  name_en: string;
+  name_zh: string;
+  positioning: string;
+  market_id: string | null;
+  market_label: string;
+  audience: string;
+  style: string;
+  etsy_primary_category: string;
+  sections: PortfolioStoreSection[];
+  target_listings: number;
+  logo_note: string;
+  banner_note: string;
+  brand_color: string;
+  font_style: string;
+  about_en: string;
+  brand_story: string;
+  status: PortfolioStoreStatus;
+  created_at: string;
+  updated_at: string;
+  is_test?: boolean;
+};
+
+export type PortfolioAssignmentEvent = {
+  event_id: string;
+  product_id: string;
+  from_store_id: string | null;
+  to_store_id: string | null;
+  from_section_id: string | null;
+  to_section_id: string | null;
+  action: "assign" | "transfer" | "unassign" | "reject";
+  reason: string;
+  operator: string;
+  at: string;
+};
+
+export type MediaAssetCategory =
+  | "Original"
+  | "Real Product"
+  | "Main Image"
+  | "Detail"
+  | "Angle"
+  | "Size"
+  | "Lifestyle"
+  | "Personalization"
+  | "Packaging"
+  | "Bundle"
+  | "Process"
+  | "Video";
+
+export type MediaLicenseStatus =
+  | "未核实"
+  | "待供应商确认"
+  | "已授权"
+  | "限制使用"
+  | "未授权"
+  | "已过期";
+
+export type MediaAssetStatus =
+  | "待收集"
+  | "待授权"
+  | "待审核"
+  | "可内部参考"
+  | "可提供给合作卖家"
+  | "不可使用";
+
+export type ProductMediaAsset = {
+  asset_id: string;
+  product_id: string;
+  filename: string;
+  category: MediaAssetCategory;
+  media_type: "image" | "video";
+  source: string;
+  source_url: string;
+  supplier_note: string;
+  license_status: MediaLicenseStatus;
+  license_note: string;
+  allow_commercial: boolean;
+  allow_edit: boolean;
+  allow_reseller: boolean;
+  is_real_photo: boolean;
+  is_ai_assisted: boolean;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+  format: string;
+  /** Never long-term Base64; metadata-only until file storage is approved. */
+  storage_status: "metadata_only" | "pending_upload" | "linked";
+  preview_unavailable_reason: string;
+  uploaded_at: string;
+  review_status: "待审" | "已通过" | "已驳回";
+  status: MediaAssetStatus;
+  usage_limits: string;
+  is_test?: boolean;
 };
 
 /** Grant a customer access to specific products and/or categories. */
@@ -466,6 +674,12 @@ export type HubState = {
   supply_products: SupplyListProduct[];
   /** Auto shop templates derived from supply_products L3 + craft buckets. */
   shop_templates: EtsyShopTemplate[];
+  /** Etsy multi-store planner (Mode A) — markets / stores / assignment ledger. */
+  portfolio_markets: PortfolioMarket[];
+  portfolio_stores: PortfolioStore[];
+  portfolio_assignment_events: PortfolioAssignmentEvent[];
+  /** Product media metadata only (no long-term Base64 blobs). */
+  product_media_assets: ProductMediaAsset[];
   evidences: EvidenceRecord[];
   catalog_grants: CatalogGrant[];
   quote_requests: QuoteRequest[];

@@ -1,4 +1,5 @@
 import { createSeedState } from "@/lib/hub/seed";
+import { ensureProductPortfolioFields } from "@/lib/hub/portfolio";
 import type { AuditLog, HubState } from "@/lib/hub/types";
 import { newId } from "@/lib/hub/ids";
 
@@ -56,7 +57,7 @@ export function normalizeHubState(state: HubState): HubState {
           ? "已上架"
           : "已批准"
         : "未提交");
-    return {
+    return ensureProductPortfolioFields({
       ...p,
       image_ai_generated: Boolean(p.image_ai_generated),
       dev_type: p.dev_type ?? "ORIGINAL",
@@ -80,7 +81,7 @@ export function normalizeHubState(state: HubState): HubState {
         catalog_status === "已批准" ||
         catalog_status === "已上架" ||
         catalog_status === "已暂停",
-    };
+    });
   });
   const customers = (state.customers ?? []).map((c) => ({
     ...c,
@@ -100,6 +101,20 @@ export function normalizeHubState(state: HubState): HubState {
       : [],
     shop_templates: Array.isArray(state.shop_templates)
       ? state.shop_templates
+      : [],
+    portfolio_markets: Array.isArray(state.portfolio_markets)
+      ? state.portfolio_markets
+      : [],
+    portfolio_stores: Array.isArray(state.portfolio_stores)
+      ? state.portfolio_stores
+      : [],
+    portfolio_assignment_events: Array.isArray(
+      state.portfolio_assignment_events,
+    )
+      ? state.portfolio_assignment_events
+      : [],
+    product_media_assets: Array.isArray(state.product_media_assets)
+      ? state.product_media_assets
       : [],
     catalog_grants: Array.isArray(state.catalog_grants) ? state.catalog_grants : [],
     quote_requests: Array.isArray(state.quote_requests) ? state.quote_requests : [],
