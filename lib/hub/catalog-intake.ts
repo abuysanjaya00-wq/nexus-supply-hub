@@ -261,18 +261,19 @@ export function parseCatalogIntake(
   return dataRows
     .filter((r) => r.some((c) => c.trim()))
     .map((r, i) => {
-      const name = (r[iName] || `导入款${i + 1}`).trim();
-      const url = (iUrl >= 0 ? r[iUrl] : "").trim();
-      const image = (iImg >= 0 ? r[iImg] : "").trim();
-      const notes = (iNotes >= 0 ? r[iNotes] : "").trim();
-      const catRaw = (iCat >= 0 ? r[iCat] : "").trim();
+      const cell = (idx: number) => String(idx >= 0 ? (r[idx] ?? "") : "").trim();
+      const name = (cell(iName) || `导入款${i + 1}`).trim();
+      const url = cell(iUrl);
+      const image = cell(iImg);
+      const notes = cell(iNotes);
+      const catRaw = cell(iCat);
       const category = CATEGORIES.find(
         (c) => c.toLowerCase() === catRaw.toLowerCase(),
       );
       return toCandidate({
         key: `row-${i}-${name.slice(0, 12)}`,
         name_cn: name,
-        name_en: (iEn >= 0 ? r[iEn] : "").trim(),
+        name_en: cell(iEn),
         category,
         source_1688_url: looksLikeUrl(url) ? url : "",
         image_url: looksLikeUrl(image) ? image : image,

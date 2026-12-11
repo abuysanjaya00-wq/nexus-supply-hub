@@ -106,13 +106,19 @@ export default function CatalogIntakePage() {
   }
 
   function runParsePaste() {
-    const rows = parseCatalogIntake(raw);
-    applyCandidates(rows, {
-      filename: `paste-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.txt`,
-      format: "text",
-      text: raw,
-      mime: "text/plain",
-    });
+    try {
+      const rows = parseCatalogIntake(raw);
+      applyCandidates(rows, {
+        filename: `paste-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.txt`,
+        format: "text",
+        text: raw,
+        mime: "text/plain",
+      });
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "解析失败，请检查表格列是否完整",
+      );
+    }
   }
 
   async function onPickFile(file: File | null) {
