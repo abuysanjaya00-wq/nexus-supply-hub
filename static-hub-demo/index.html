@@ -3,39 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ChinaSupply Hub · 多店铺规划（静态试用版）</title>
+  <title>ChinaSupply Hub · 静态试用版</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="atmosphere" aria-hidden="true"></div>
-  <div class="app">
-    <aside class="sidebar">
-      <p class="brand-kicker">ChinaSupply Hub</p>
-      <h1 class="brand">多店铺规划</h1>
-      <p class="brand-note">静态试用版 · 数据存本机浏览器<br />不连接 Etsy / 不自动开店</p>
-      <nav id="nav" class="nav"></nav>
-      <div class="sidebar-foot">
-        <button type="button" class="btn ghost" id="btn-seed">载入 TEST 数据</button>
-        <button type="button" class="btn ghost" id="btn-clear">清除 TEST</button>
-        <p class="tiny" id="storage-hint">localStorage · 示例数据</p>
-      </div>
-    </aside>
-
-    <main class="main">
-      <header class="top">
-        <div>
-          <p class="eyebrow" id="page-eyebrow">Etsy 多店铺规划 · 模式 A</p>
-          <h2 id="page-title">多店铺总览</h2>
-          <p class="lede" id="page-lede">正式产品库唯一来源；一个产品只能归属一家店铺。</p>
-        </div>
-        <p class="pill" id="toast" hidden></p>
-      </header>
-      <div id="view" class="view"></div>
-    </main>
-  </div>
+  <div id="root"></div>
   <script src="./app.js"></script>
 </body>
 </html>
