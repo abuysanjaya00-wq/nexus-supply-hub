@@ -92,6 +92,9 @@ export function normalizeHubState(state: HubState): HubState {
   return {
     ...state,
     evidences: Array.isArray(state.evidences) ? state.evidences : [],
+    catalog_archives: Array.isArray(state.catalog_archives)
+      ? state.catalog_archives
+      : [],
     catalog_grants: Array.isArray(state.catalog_grants) ? state.catalog_grants : [],
     quote_requests: Array.isArray(state.quote_requests) ? state.quote_requests : [],
     asset_downloads: Array.isArray(state.asset_downloads)

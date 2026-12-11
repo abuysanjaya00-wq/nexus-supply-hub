@@ -37,12 +37,12 @@ export const HUB_NAV: HubNavGroup[] = [
   },
   {
     id: "supply",
-    label: "② 询盘入库",
+    label: "② 目录入库",
     children: [
-      { href: "/hub/inquiries", label: "AI询盘工作台" },
-      { href: "/hub/catalog-intake", label: "目录导入筛选" },
-      { href: "/hub/suppliers", label: "供应商" },
+      { href: "/hub/catalog-intake", label: "目录入库" },
       { href: "/hub/products", label: "产品核实" },
+      { href: "/hub/suppliers", label: "供应商" },
+      { href: "/hub/inquiries", label: "询盘工作台" },
       { href: "/hub/quotes", label: "报价" },
       { href: "/hub/costs", label: "成本利润" },
     ],
@@ -107,9 +107,9 @@ export const HUB_JOURNEY = [
   },
   {
     step: 2,
-    title: "导入目录并筛选可做款",
+    title: "目录入库 · Etsy 适合度筛选",
     href: "/hub/catalog-intake",
-    blurb: "粘贴 CSV / 表格行 / 链接清单，标记可做并入库",
+    blurb: "上传 PDF/PPT/Excel 等目录，自动存档并区分推荐与不推荐",
   },
   {
     step: 3,

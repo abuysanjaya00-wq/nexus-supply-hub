@@ -1741,6 +1741,10 @@ body {
   cursor: pointer;
 }
 .hub-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.hub-btn-ghost.is-active {
+  border-color: var(--hub-accent, #2f6f5e);
+  background: rgba(47, 111, 94, 0.1);
+}
 .hub-btn-ghost {
   background: transparent;
   color: var(--hub-soft);
