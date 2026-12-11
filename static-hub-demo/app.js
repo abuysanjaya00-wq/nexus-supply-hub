@@ -9,6 +9,7 @@
       items: [
         ["#/hub/market/etsy-1688", "Etsy全类目·1688指令"],
         ["#/hub/product-list", "产品列表"],
+        ["./catalog-pro.html", "Catalog Pro 选品报价"],
         ["#/hub/market", "类目研究(辅助)"],
       ],
     },
@@ -633,6 +634,7 @@
           <p class="lede">这是可直接打开测试的 HTML 版本。市场发现、目录筛选、合作图册、广告草稿和客户登记都在本机完成，不自动外发。</p>
           <div class="hero-actions">
             <a class="btn" href="#/hub">打开工作台</a>
+            <a class="btn ghost" href="./catalog-pro.html">打开 Catalog Pro</a>
             <a class="btn ghost" href="#/hub/product-list">从产品列表开始</a>
           </div>
           <div class="journey-mini">
@@ -661,6 +663,7 @@
   function viewHub() {
     const steps = [
       ["#/hub/product-list", "1", "选品 · 类目指令与产品列表", "导入供应链店铺产品，归入 Etsy 三级类目"],
+      ["./catalog-pro.html", "1b", "Catalog Pro · 选品报价画册", "粘贴或导入 1688 表格，算价、归类、导出画册"],
       ["#/hub/catalog-intake", "2", "目录入库 · Etsy 适合度筛选", "粘贴目录，区分推荐与不推荐"],
       ["#/hub/partner-catalog", "3", "上架合作目录 · 打印分享稿", "按类目筛选，打印给合作卖家"],
       ["#/hub/ads/facebook", "4", "生成 Facebook 广告图", "用已上架产品生成素材草稿"],
