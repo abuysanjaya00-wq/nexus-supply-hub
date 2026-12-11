@@ -78,6 +78,19 @@ export const HUB_NAV: HubNavGroup[] = [
     ],
   },
   {
+    id: "portfolio",
+    label: "Etsy 多店铺规划",
+    children: [
+      { href: "/hub/portfolio", label: "多店铺总览" },
+      { href: "/hub/portfolio/classify", label: "产品分类池" },
+      { href: "/hub/portfolio/markets", label: "细分市场分析" },
+      { href: "/hub/portfolio/stores", label: "店铺规划" },
+      { href: "/hub/portfolio/assign", label: "产品唯一分配" },
+      { href: "/hub/portfolio/media", label: "产品图片素材中心" },
+      { href: "/hub/portfolio/brand", label: "品牌视觉工作室" },
+    ],
+  },
+  {
     id: "system",
     label: "设置",
     children: [
@@ -163,6 +176,9 @@ export function findHubGroupId(pathname: string): string | null {
       group.id === "growth" &&
       (pathname.startsWith("/hub/ads") || pathname.startsWith("/hub/leads"))
     ) {
+      return group.id;
+    }
+    if (group.id === "portfolio" && pathname.startsWith("/hub/portfolio")) {
       return group.id;
     }
   }

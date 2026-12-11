@@ -492,6 +492,10 @@ export function createSeedState(): HubState {
     catalog_archives: [],
     supply_products: [],
     shop_templates: [],
+    portfolio_markets: [],
+    portfolio_stores: [],
+    portfolio_assignment_events: [],
+    product_media_assets: [],
     audit: [
       {
         id: "aud-1",

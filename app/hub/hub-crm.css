@@ -297,3 +297,73 @@
     position: static;
   }
 }
+
+/* Etsy 多店铺规划 */
+.portfolio-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+.portfolio-tab {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 0.55rem;
+  background: var(--hub-surface);
+  color: inherit;
+  text-decoration: none;
+  font-size: 0.82rem;
+}
+.portfolio-tab.is-active {
+  border-color: var(--hub-accent-deep);
+  background: rgba(15, 107, 92, 0.08);
+  font-weight: 650;
+}
+.portfolio-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.portfolio-stat {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.75rem;
+  background: rgba(20, 32, 28, 0.04);
+}
+.portfolio-stat strong {
+  font-size: 1.25rem;
+}
+.portfolio-split {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 1.4fr);
+  gap: 1rem;
+  align-items: start;
+}
+.portfolio-brand-preview {
+  border: 2px solid;
+  border-radius: 0.85rem;
+  overflow: hidden;
+  background: var(--hub-surface);
+}
+.portfolio-brand-banner {
+  min-height: 5.5rem;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.85rem;
+}
+.portfolio-brand-body {
+  padding: 1rem;
+}
+.portfolio-brand-logo {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+@media (max-width: 960px) {
+  .portfolio-stat-grid,
+  .portfolio-split {
+    grid-template-columns: 1fr;
+  }
+}
