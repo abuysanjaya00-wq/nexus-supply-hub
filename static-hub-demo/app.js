@@ -9,7 +9,6 @@
       items: [
         ["#/hub/market/etsy-1688", "Etsy全类目·1688指令"],
         ["#/hub/product-list", "产品列表"],
-        ["./catalog-pro.html", "Catalog Pro 选品报价"],
         ["#/hub/market", "类目研究(辅助)"],
       ],
     },
@@ -28,6 +27,7 @@
       label: "③ 合作目录",
       items: [
         ["#/hub/partner-catalog", "产品目录管理"],
+        ["./catalog-pro.html", "Catalog Pro 选品报价画册"],
         ["#/hub/albums", "产品图册"],
         ["#/seller", "卖家预览"],
       ],
@@ -76,45 +76,6 @@
     },
   ];
 
-  const CATEGORIES = [
-    {
-      l1: "Home & Living",
-      l2: "Home Decor",
-      l3: "Wall Decor",
-      query: "木质门牌 定制 激光雕刻",
-    },
-    {
-      l1: "Accessories",
-      l2: "Bags & Purses",
-      l3: "Keychains",
-      query: "树脂钥匙扣 定制",
-    },
-    {
-      l1: "Jewelry",
-      l2: "Necklaces",
-      l3: "Pendant Necklaces",
-      query: "925银 吊坠项链 手工",
-    },
-    {
-      l1: "Weddings",
-      l2: "Gifts & Mementos",
-      l3: "Favor Boxes",
-      query: "婚礼伴手礼 礼盒 定制",
-    },
-    {
-      l1: "Toys & Games",
-      l2: "Toys",
-      l3: "Stuffed Animals",
-      query: "毛绒玩具 儿童",
-    },
-    {
-      l1: "Clothing",
-      l2: "Gender-Neutral Adult Clothing",
-      l3: "Tops & Tees",
-      query: "印花T恤 女装",
-    },
-  ];
-
   const ui = {
     route: "#/",
     toast: "",
@@ -130,6 +91,10 @@
     assignStore: "",
     mediaProduct: "",
     draftName: "",
+    etsyQ: "",
+    etsySelectedId: null,
+    etsyExpanded: {},
+    etsyLeavesOnly: false,
   };
 
   let state = load();
@@ -161,7 +126,7 @@
       evidence: [],
       audit: [],
       intakeRows: [],
-      settings: { operator: "试用员", note: "静态试用，不自动外发" },
+      settings: { operator: "运营员", note: "本机浏览器存储，不自动外发" },
     };
   }
 
@@ -335,11 +300,11 @@
       evidence: [
         { id: "TEST-ev-1", title: "TEST 供应商目录截图说明", status: "待审核", note: "仅登记文字说明，不存文件" },
       ],
-      audit: [{ id: "TEST-aud-1", at: now, action: "载入 TEST", detail: "静态试用示例数据" }],
-      settings: { operator: "试用员", note: "静态试用，不自动外发" },
+      audit: [{ id: "TEST-aud-1", at: now, action: "载入示例", detail: "示例业务数据" }],
+      settings: { operator: "运营员", note: "本机浏览器存储，不自动外发" },
     };
     save();
-    toast("已载入 TEST 数据");
+    toast("已载入示例数据");
   }
 
   function product(id, sku, name_cn, name_en, subcategory, craft, catalog_status, sell, cost, supplier) {
@@ -404,7 +369,7 @@
   function clearTest() {
     state = emptyState();
     save();
-    toast("已清除本机试用数据");
+    toast("已清除本机数据");
   }
 
   function listedProducts() {
@@ -537,9 +502,9 @@
   function pageMeta(path) {
     const map = {
       "#/hub": ["工作台", "一条线做完：选品、目录入库、合作目录、广告、问卷客户。"],
-      "#/hub/market/etsy-1688": ["Etsy 全类目 · 1688 指令", "复制采购指令后，到站外人工选品。系统不登录、不爬取 1688。"],
+      "#/hub/market/etsy-1688": ["Etsy 全类目 · 1688 指令", "按官方卖家类目树选择各级细分类目，生成精准短指令。系统不登录、不爬取 1688。"],
       "#/hub/product-list": ["产品列表", "导入供应链店铺产品，按 Etsy 三级类目查看，并生成开店模板。"],
-      "#/hub/market": ["类目研究", "辅助查看类目方向，结论需人工确认。"],
+      "#/hub/market": ["类目研究", "浏览完整 Etsy 一级到末级类目分布，结论需人工确认。"],
       "#/hub/catalog-intake": ["目录入库", "粘贴或上传 CSV/TXT 目录。系统存档候选，并标出推荐、不推荐、待核实。"],
       "#/hub/products": ["产品核实", "正式产品库。核实后可批准进入合作目录。"],
       "#/hub/suppliers": ["供应商", "内部供应商名录。联系方式不进入卖家目录。"],
@@ -558,14 +523,14 @@
       "#/hub/pushes": ["目录推送", "记录已同意接收目录的推送。系统不自动发送。"],
       "#/hub/follow-ups": ["跟进", "客户跟进事项。"],
       "#/hub/portfolio": ["多店铺总览", "正式产品库唯一来源；一个产品只能归属一家店铺。"],
-      "#/hub/portfolio/classify": ["产品分类池", "原始导入字段与分类结果分开。本试用版仅人工编辑。"],
+      "#/hub/portfolio/classify": ["产品分类池", "原始导入字段与分类结果分开。当前仅人工编辑，不宣称 AI 自动识别。"],
       "#/hub/portfolio/markets": ["细分市场分析", "人工维护候选市场。店铺数量不预写死。"],
       "#/hub/portfolio/stores": ["店铺规划", "独立店铺编号。Logo 与 Banner 仅人工登记。"],
       "#/hub/portfolio/assign": ["产品唯一分配", "一个产品只能有一个正式归属店铺。二次分配会被拒绝。"],
-      "#/hub/portfolio/media": ["产品图片素材中心", "素材元数据关联产品。未授权不得提供给卖家。本试用不存图片文件。"],
+      "#/hub/portfolio/media": ["产品图片素材中心", "素材元数据关联产品。未授权不得提供给卖家。当前版本登记元数据，不存图片文件。"],
       "#/hub/portfolio/brand": ["品牌视觉工作室", "每店独立品牌资料。生成服务未连接。"],
-      "#/hub/settings/data": ["数据备份", "导出或导入本机 JSON 备份。"],
-      "#/hub/settings/access": ["本机设置", "仅保存在这台浏览器，没有服务器账号。"],
+      "#/hub/settings/data": ["数据备份", "导出或导入本机浏览器中的 JSON 备份。"],
+      "#/hub/settings/access": ["本机设置", "业务数据保存在这台浏览器；当前静态版没有服务器账号。"],
       "#/hub/settings/evidence": ["证据审核", "登记证据说明并标记审核结果。"],
       "#/hub/settings/audit": ["操作日志", "本机操作记录，时间按上海时区显示。"],
       "#/hub/competitors": ["竞品", "人工记录竞品观察。"],
@@ -596,12 +561,12 @@
       <div class="app">
         <aside class="sidebar ${ui.menuOpen ? "is-open" : ""}">
           <p class="brand-kicker">ChinaSupply Hub</p>
-          <h1 class="brand">静态试用版</h1>
+          <h1 class="brand">经营中枢</h1>
           <p class="brand-note">数据存本机浏览器<br />不连接 Etsy，不自动外发</p>
           <nav class="nav" aria-label="ChinaSupply Hub 导航">${navHtml()}</nav>
           <div class="sidebar-foot">
-            <button type="button" class="btn ghost" data-act="seed">载入 TEST 数据</button>
-            <button type="button" class="btn ghost" data-act="clear">清除 TEST</button>
+            <button type="button" class="btn ghost" data-act="seed">载入示例数据</button>
+            <button type="button" class="btn ghost" data-act="clear">清除本机数据</button>
             <a class="btn ghost" href="#/">返回首页</a>
             <p class="tiny">localStorage · 示例数据可随时清除</p>
           </div>
@@ -631,10 +596,10 @@
         <section class="landing-hero">
           <p class="kicker">选品 → 询盘 → 目录 → 广告 → 获客</p>
           <h1>ChinaSupply Hub</h1>
-          <p class="lede">这是可直接打开测试的 HTML 版本。市场发现、目录筛选、合作图册、广告草稿和客户登记都在本机完成，不自动外发。</p>
+          <p class="lede">ChinaSupply Hub 静态前端。市场发现、目录筛选、合作图册、广告草稿和客户登记都在本机完成，不自动外发。</p>
           <div class="hero-actions">
             <a class="btn" href="#/hub">打开工作台</a>
-            <a class="btn ghost" href="./catalog-pro.html">打开 Catalog Pro</a>
+            <a class="btn ghost" href="./catalog-pro.html">打开合作目录 · Catalog Pro</a>
             <a class="btn ghost" href="#/hub/product-list">从产品列表开始</a>
           </div>
           <div class="journey-mini">
@@ -663,7 +628,7 @@
   function viewHub() {
     const steps = [
       ["#/hub/product-list", "1", "选品 · 类目指令与产品列表", "导入供应链店铺产品，归入 Etsy 三级类目"],
-      ["./catalog-pro.html", "1b", "Catalog Pro · 选品报价画册", "粘贴或导入 1688 表格，算价、归类、导出画册"],
+      ["./catalog-pro.html", "3b", "合作目录 · Catalog Pro 画册", "粘贴或导入 1688 表格，算价、归类、导出合作画册"],
       ["#/hub/catalog-intake", "2", "目录入库 · Etsy 适合度筛选", "粘贴目录，区分推荐与不推荐"],
       ["#/hub/partner-catalog", "3", "上架合作目录 · 打印分享稿", "按类目筛选，打印给合作卖家"],
       ["#/hub/ads/facebook", "4", "生成 Facebook 广告图", "用已上架产品生成素材草稿"],
@@ -686,30 +651,121 @@
           <ol>
             <li>在「Etsy全类目」复制 1688 采购指令，到站外人工选品。</li>
             <li>拿到目录后，在「目录入库」粘贴或上传 CSV/TXT，区分推荐与不推荐。</li>
-            <li>核实并批准产品后，在合作目录打印分享稿。</li>
+            <li>核实并批准产品后，在合作目录打印分享稿，或打开 Catalog Pro 做选品报价画册。</li>
             <li>用已上架产品生成 Facebook 广告图草稿。</li>
             <li>卖家问卷登记后转入客户管理。消息由你人工发送。</li>
           </ol>
           <p class="muted">系统不会自动登录或爬取 1688。</p>
         </section>
         <section class="panel"><h3>最近操作</h3>
-          ${auditRows ? `<ul class="list">${auditRows}</ul>` : `<p class="empty">还没有操作。可先载入 TEST 数据。</p>`}
+          ${auditRows ? `<ul class="list">${auditRows}</ul>` : `<p class="empty">还没有操作。可先载入示例数据。</p>`}
         </section>
       </div>`;
   }
 
+  function ensureEtsyLoaded() {
+    if (!window.EtsyCatalog || window.EtsyCatalog.state.ready) return Promise.resolve();
+    return window.EtsyCatalog.load().then(() => {
+      if (
+        ui.route === "#/hub/market/etsy-1688" ||
+        ui.route === "#/hub/market"
+      ) {
+        render();
+      }
+    });
+  }
+
+  function etsyTreeHtml(nodes, depth) {
+    return `<ul class="etsy-tree">${nodes
+      .map((node) => {
+        const kids = window.EtsyCatalog.childrenOf(node.id);
+        const open = !!ui.etsyExpanded[node.id];
+        const selected = ui.etsySelectedId === node.id;
+        const suit = window.EtsyCatalog.suitability(node);
+        const zh = window.EtsyCatalog.labelZh(node);
+        return `<li>
+          <div class="etsy-row ${selected ? "is-selected" : ""}" style="padding-left:${0.2 + depth * 0.85}rem">
+            ${
+              kids.length
+                ? `<button type="button" class="etsy-toggle" data-act="etsy-toggle" data-id="${node.id}">${open ? "▾" : "▸"}</button>`
+                : `<span class="etsy-toggle spacer"></span>`
+            }
+            <button type="button" class="etsy-label" data-act="etsy-select" data-id="${node.id}">
+              <span class="etsy-en">${esc(node.name_en)}</span>
+              <span class="etsy-zh">${esc(zh)}</span>
+            </button>
+            <span class="badge ${suit.warn ? "warn" : "ok"}">${esc(suit.text)}</span>
+            ${node.is_leaf ? `<span class="badge">L${node.level}</span>` : `<span class="meta">L${node.level} · ${kids.length}</span>`}
+          </div>
+          ${kids.length && open ? etsyTreeHtml(kids, depth + 1) : ""}
+        </li>`;
+      })
+      .join("")}</ul>`;
+  }
+
   function viewEtsy1688() {
-    const rows = CATEGORIES.map(
-      (c, i) => `<tr>
-        <td>${esc(c.l1)}</td><td>${esc(c.l2)}</td><td>${esc(c.l3)}</td>
-        <td><code>${esc(c.query)}</code></td>
-        <td><button type="button" class="btn small" data-act="copy-query" data-i="${i}">复制指令</button></td>
-      </tr>`,
-    ).join("");
-    return `<section class="panel"><h3>叶子类目与采购指令</h3>
-      <p class="muted">复制后到 1688 人工搜索。儿童类目可以保留，上架前仍需人工判断。</p>
-      <div class="table-wrap"><table><thead><tr><th>一级</th><th>二级</th><th>三级</th><th>指令</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-    </section>`;
+    const cat = window.EtsyCatalog;
+    if (!cat) {
+      return `<section class="panel"><p class="empty">类目模块未加载。</p></section>`;
+    }
+    if (!cat.state.ready) {
+      ensureEtsyLoaded();
+      return `<section class="panel"><p class="empty">${cat.state.error || "正在加载完整 Etsy 卖家类目树…"}</p></section>`;
+    }
+    const meta = cat.state.meta || {};
+    const selected = ui.etsySelectedId != null ? cat.get(ui.etsySelectedId) : null;
+    const brief = selected ? cat.briefFor(selected) : null;
+    const q = ui.etsyQ.trim();
+    const hits = q ? cat.search(q, 60, ui.etsyLeavesOnly) : [];
+    const roots = cat.topLevels();
+    const hitRows = hits
+      .map(
+        (n) => `<button type="button" class="etsy-hit" data-act="etsy-select" data-id="${n.id}">
+          <strong>${esc(n.name_en)}</strong>
+          <span class="meta">${esc((n.path_en || []).join(" › "))} · L${n.level}${n.is_leaf ? " · 末级" : ""}</span>
+        </button>`,
+      )
+      .join("");
+    return `<section class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <h3 style="margin:0">官方卖家类目树</h3>
+          <p class="meta">共 ${esc(meta.node_count || cat.state.nodes.length)} 个节点 · 一级 ${esc(meta.top_level_count || roots.length)} · 最深 L${esc(meta.max_level || 6)} · 末级约 ${esc(meta.leaf_count || "")}</p>
+        </div>
+        <label class="field" style="min-width:11rem"><span>只看末级搜索</span>
+          <input type="checkbox" id="etsy-leaves" ${ui.etsyLeavesOnly ? "checked" : ""} />
+        </label>
+      </div>
+      <label class="field" style="margin-top:.7rem">搜索英文/中文/路径
+        <input id="etsy-q" value="${esc(ui.etsyQ)}" placeholder="例如 Wall Decor / 钥匙扣 / Jewelry" />
+      </label>
+      ${q ? `<div class="etsy-hits">${hitRows || `<p class="empty">没有匹配类目</p>`}</div>` : ""}
+    </section>
+    <div class="grid-2">
+      <section class="panel etsy-tree-panel">
+        <h3>逐级展开</h3>
+        ${etsyTreeHtml(roots, 0)}
+      </section>
+      <section class="panel">
+        <h3>1688 采购短指令</h3>
+        ${
+          selected
+            ? `<p><strong>${esc(selected.name_en)}</strong> <span class="meta">${esc(window.EtsyCatalog.labelZh(selected))}</span></p>
+               <p class="meta">${esc((selected.path_en || []).join(" › "))}</p>
+               <p class="meta">中文路径：${esc(brief?.path_zh || "")}</p>
+               <p><span class="badge ${brief?.blocked ? "warn" : "ok"}">${esc(brief?.suitability?.text || (brief?.blocked ? "受限" : "可采购"))}</span>
+               <span class="meta">L${selected.level}${selected.is_leaf ? " · 末级" : " · 非末级，建议继续下钻"}</span></p>
+               <textarea id="etsy-brief" readonly>${esc(brief?.text || "")}</textarea>
+               <div class="row" style="margin-top:.6rem">
+                 <button type="button" class="btn" data-act="copy-brief" ${brief?.blocked ? "disabled" : ""}>复制指令</button>
+                 ${selected.parent_id != null ? `<button type="button" class="btn ghost" data-act="etsy-select" data-id="${selected.parent_id}">上一级</button>` : ""}
+                 <button type="button" class="btn ghost" data-act="etsy-clear">清除选择</button>
+               </div>
+               <p class="muted" style="margin-top:.7rem">短指令不超过 ${cat.BRIEF_MAX} 字。复制后到 1688 人工搜索；系统不登录、不爬取。</p>`
+            : `<p class="empty">在左侧展开并点选类目。末级类目生成的指令更准。</p>`
+        }
+      </section>
+    </div>`;
   }
 
   function viewProductList() {
@@ -771,8 +827,32 @@
   }
 
   function viewMarket() {
-    return `<section class="panel"><h3>类目方向</h3>
-      <div class="cards">${CATEGORIES.map((c) => `<article class="card"><strong>${esc(c.l3)}</strong><p class="meta">${esc(c.l1)} › ${esc(c.l2)}</p><p>建议搜索：${esc(c.query)}</p></article>`).join("")}</div>
+    const cat = window.EtsyCatalog;
+    if (!cat) return `<section class="panel"><p class="empty">类目模块未加载。</p></section>`;
+    if (!cat.state.ready) {
+      ensureEtsyLoaded();
+      return `<section class="panel"><p class="empty">${cat.state.error || "正在加载完整 Etsy 类目…"}</p></section>`;
+    }
+    const dist = cat.state.meta?.level_distribution || {};
+    const cards = cat
+      .topLevels()
+      .map((n) => {
+        const kids = cat.childrenOf(n.id);
+        const leaves = cat.state.nodes.filter(
+          (x) => x.is_leaf && (x.path_ids || []).includes(n.id),
+        ).length;
+        return `<article class="card">
+          <strong>${esc(n.name_en)}</strong>
+          <p>${esc(cat.labelZh(n))}</p>
+          <p class="meta">二级 ${kids.length} · 末级约 ${leaves}</p>
+          <button type="button" class="btn small" data-act="etsy-jump" data-id="${n.id}">进入该类目树</button>
+        </article>`;
+      })
+      .join("");
+    return `<section class="panel">
+      <h3>完整一级类目（${cat.topLevels().length}）</h3>
+      <p class="muted">级别分布：${Object.entries(dist).map(([k, v]) => `L${k}=${v}`).join(" · ") || "已加载"}</p>
+      <div class="cards">${cards}</div>
     </section>`;
   }
 
@@ -822,7 +902,7 @@
       )
       .join("");
     return `<section class="panel"><h3>正式产品 · ${state.products.length}</h3>
-      <div class="table-wrap"><table><thead><tr><th>产品</th><th>类目</th><th>工艺</th><th>状态</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">暂无产品。可从目录入库写入，或载入 TEST 数据。</td></tr>`}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>产品</th><th>类目</th><th>工艺</th><th>状态</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">暂无产品。可从目录入库写入，或载入示例数据。</td></tr>`}</tbody></table></div>
     </section>`;
   }
 
@@ -1212,7 +1292,7 @@
         <button type="button" class="btn" data-act="export">导出 JSON</button>
         <label class="btn ghost">导入 JSON<input id="import-file" type="file" accept="application/json,.json" hidden /></label>
       </div>
-      <p class="muted">备份只包含这个浏览器里的试用数据。</p>
+      <p class="muted">备份只包含这个浏览器里的业务数据。</p>
     </section>`;
   }
 
@@ -1222,7 +1302,7 @@
       <label class="field">备注<input name="note" value="${esc(state.settings.note)}" /></label>
       <button class="btn" type="submit">保存</button>
     </form>
-    <p class="muted">静态试用版没有登录，也没有服务器权限。</p>
+    <p class="muted">当前静态版没有登录，也没有服务器权限。</p>
     </section>`;
   }
 
@@ -1320,6 +1400,12 @@
       root.innerHTML = landing();
       return;
     }
+    if (
+      path === "#/hub/market/etsy-1688" ||
+      path === "#/hub/market"
+    ) {
+      ensureEtsyLoaded();
+    }
     const [title, lede] = pageMeta(path);
     root.innerHTML = shell(title, lede, renderBody(path));
     bind();
@@ -1382,6 +1468,29 @@
         parseIntake(text);
       });
     });
+    const etsyQ = document.getElementById("etsy-q");
+    if (etsyQ) {
+      etsyQ.addEventListener("input", () => {
+        ui.etsyQ = etsyQ.value;
+      });
+      etsyQ.addEventListener("change", () => {
+        ui.etsyQ = etsyQ.value;
+        render();
+      });
+      etsyQ.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ui.etsyQ = etsyQ.value;
+          render();
+        }
+      });
+    }
+    const etsyLeaves = document.getElementById("etsy-leaves");
+    if (etsyLeaves) {
+      etsyLeaves.addEventListener("change", () => {
+        ui.etsyLeavesOnly = etsyLeaves.checked;
+        render();
+      });
+    }
     const importFile = document.getElementById("import-file");
     if (importFile) importFile.addEventListener("change", () => {
       const file = importFile.files && importFile.files[0];
@@ -1426,10 +1535,36 @@
       ui.menuOpen = !ui.menuOpen;
       return render();
     }
-    if (act === "copy-query") {
-      const item = CATEGORIES[Number(el.getAttribute("data-i"))];
-      navigator.clipboard?.writeText(item.query).catch(() => {});
-      return toast(`已复制：${item.query}`);
+    if (act === "etsy-toggle") {
+      const nid = Number(id);
+      ui.etsyExpanded[nid] = !ui.etsyExpanded[nid];
+      return render();
+    }
+    if (act === "etsy-select") {
+      const nid = Number(id);
+      ui.etsySelectedId = nid;
+      const node = window.EtsyCatalog?.get(nid);
+      if (node) {
+        for (const pid of node.path_ids.slice(0, -1)) ui.etsyExpanded[pid] = true;
+      }
+      if (ui.route !== "#/hub/market/etsy-1688") location.hash = "#/hub/market/etsy-1688";
+      return render();
+    }
+    if (act === "etsy-jump") {
+      const nid = Number(id);
+      ui.etsySelectedId = nid;
+      ui.etsyExpanded[nid] = true;
+      location.hash = "#/hub/market/etsy-1688";
+      return;
+    }
+    if (act === "etsy-clear") {
+      ui.etsySelectedId = null;
+      return render();
+    }
+    if (act === "copy-brief") {
+      const text = document.getElementById("etsy-brief")?.value || "";
+      navigator.clipboard?.writeText(text).catch(() => {});
+      return toast(text ? `已复制短指令（${text.length} 字）` : "没有可复制的指令");
     }
     if (act === "copy-text") {
       navigator.clipboard?.writeText(el.getAttribute("data-text") || "").catch(() => {});
