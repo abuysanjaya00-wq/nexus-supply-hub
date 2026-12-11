@@ -1899,6 +1899,35 @@ body {
   font-size: 0.78rem;
 }
 .etsy-selected-body p { margin: 0.35rem 0; }
+.etsy-price-guide {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--hub-line);
+}
+.etsy-price-options {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.75rem;
+}
+.etsy-price-option {
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--hub-line);
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  font-size: 0.84rem;
+  color: inherit;
+}
+.etsy-price-option.is-active {
+  border-color: var(--hub-accent, #2f6f5e);
+  background: rgba(47, 111, 94, 0.08);
+}
+.etsy-price-option-title {
+  font-weight: 650;
+}
 .etsy-brief-pre-short {
   max-height: 12rem;
   font-size: 0.92rem;

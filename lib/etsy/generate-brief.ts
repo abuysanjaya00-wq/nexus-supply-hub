@@ -1,4 +1,9 @@
 import { getEtsyNode } from "@/lib/etsy/catalog";
+import {
+  formatPricingBriefLine,
+  getCategoryPricingGuide,
+  type CategoryPriceOption,
+} from "@/lib/etsy/category-pricing";
 import type { EtsyCategoryNode } from "@/lib/etsy/types";
 
 /** Soft cap for 1688采购助手 input — longer text often fails or hangs. */
@@ -166,10 +171,12 @@ function craftsFromNode(node: EtsyCategoryNode): string[] {
 export function generate1688Brief(
   node: EtsyCategoryNode,
   regenSeed = 0,
+  priceOptionId?: CategoryPriceOption["id"],
 ): BriefResult {
   const { zh, en } = pathLabels(node);
   const leaf = zh[zh.length - 1] || labelZh(node);
   const pathShow = en.join(" > ");
+  const pricing = getCategoryPricingGuide(node);
 
   if (node.suitability === "digital_non_physical") {
     const text = trimChars(`停：非实物类目「${leaf}」，不搜1688实物。`);
@@ -212,11 +219,13 @@ export function generate1688Brief(
   const vintage =
     node.suitability === "vintage_review" ? "注意Vintage来源；" : "";
   const leafHint = node.is_leaf ? "" : "尽量选末级类目再搜；";
+  const priceLine = formatPricingBriefLine(pricing, priceOptionId);
 
   const text = trimChars(
     [
       `类：${pathShow}`,
       `搜：${keywords.join("；")}`,
+      priceLine,
       `要：${vintage}${leafHint}只找「${leaf}」相关现货小批量可定制；${crafts.join("/")}；实拍清晰；适合跨境`,
       `回：图、名、链接、价、材质、MOQ（缺写未披露）`,
       `限：每词≤20款；只筛选，不询价不下单`,

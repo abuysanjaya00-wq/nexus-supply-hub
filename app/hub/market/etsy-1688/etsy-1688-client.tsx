@@ -9,6 +9,11 @@ import {
   searchEtsyCategories,
 } from "@/lib/etsy/catalog";
 import {
+  formatMoneyRange,
+  getCategoryPricingGuide,
+  type CategoryPriceOption,
+} from "@/lib/etsy/category-pricing";
+import {
   BRIEF_MAX_CHARS,
   generate1688Brief,
 } from "@/lib/etsy/generate-brief";
@@ -111,10 +116,16 @@ export default function Etsy1688Client() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [leavesOnly, setLeavesOnly] = useState(false);
   const [regen, setRegen] = useState(0);
+  const [priceOptionId, setPriceOptionId] =
+    useState<CategoryPriceOption["id"]>("standard");
   const [copyMsg, setCopyMsg] = useState("");
   const [pending, startTransition] = useTransition();
 
   const selected = selectedId != null ? getEtsyNode(selectedId) : undefined;
+  const pricing = useMemo(
+    () => (selected ? getCategoryPricingGuide(selected) : null),
+    [selected],
+  );
 
   const searchHits = useMemo(() => {
     if (!query.trim()) return [];
@@ -124,8 +135,8 @@ export default function Etsy1688Client() {
 
   const brief = useMemo(() => {
     if (!selected) return null;
-    return generate1688Brief(selected, regen);
-  }, [selected, regen]);
+    return generate1688Brief(selected, regen, priceOptionId);
+  }, [selected, regen, priceOptionId]);
 
   function toggle(id: number) {
     setExpanded((prev) => {
@@ -140,6 +151,7 @@ export default function Etsy1688Client() {
     startTransition(() => {
       setSelectedId(id);
       setRegen(0);
+      setPriceOptionId("standard");
       setCopyMsg("");
       const node = getEtsyNode(id);
       if (!node) return;
@@ -286,6 +298,49 @@ export default function Etsy1688Client() {
                 <p className="hub-warn-banner" role="status">
                   {selected.suitability_note_zh}
                 </p>
+              ) : null}
+              {pricing ? (
+                <div className="etsy-price-guide">
+                  <p>
+                    <strong>大概采购价区间：</strong>
+                    {formatMoneyRange(pricing.wholesale_range_cny)}
+                    <span className="hub-muted">
+                      {" "}
+                      · 规则 {pricing.matched_rule}
+                    </span>
+                  </p>
+                  <p className="hub-meta">{pricing.disclaimer_zh}</p>
+                  <p>
+                    <strong>价格选项</strong>
+                    （点选后写入短指令）
+                  </p>
+                  <div className="etsy-price-options" role="radiogroup">
+                    {pricing.options.map((opt) => {
+                      const active = priceOptionId === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`etsy-price-option${active ? " is-active" : ""}`}
+                          onClick={() => setPriceOptionId(opt.id)}
+                        >
+                          <span className="etsy-price-option-title">
+                            {opt.label_zh}
+                          </span>
+                          <span>
+                            采购 {formatMoneyRange(opt.wholesale_cny)}
+                          </span>
+                          <span>
+                            卖家约 {formatMoneyRange(opt.partner_usd)}
+                          </span>
+                          <span className="hub-muted">{opt.note_zh}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               ) : null}
               <div className="hub-btn-row">
                 <button
