@@ -38,8 +38,8 @@ async function main() {
     ["/hub/competitors", "爆款竞品"],
     ["/hub/opportunities", "产品机会"],
     ["/hub/craft", "工艺拆解"],
-    ["/hub/sourcing", "1688选品"],
-    ["/hub/inquiries", "AI批量询盘"],
+    ["/hub/market/etsy-1688", "Etsy类目1688指令"],
+    ["/hub/inquiries", "询盘工作台"],
     ["/hub/suppliers", "供应商管理"],
     ["/hub/quotes", "报价管理"],
     ["/hub/products", "产品核实"],
@@ -118,22 +118,23 @@ async function main() {
 
   try {
     await page.goto(`${BASE}/hub/sourcing`, { waitUntil: "networkidle" });
-    await page.locator("form input, form textarea").first().fill("TEST-木质席位卡-激光");
-    const selects = page.locator("form.hub-form select, form select");
-    if (await selects.count()) await selects.first().selectOption({ index: 0 });
-    const notes = page.locator("form textarea").first();
-    if (await notes.count()) await notes.fill("TEST 研究记录，非真实1688访问");
-    await page.locator('form button[type="submit"]').first().click();
-    await page.waitForTimeout(600);
-    const has = await page.locator("text=TEST-木质席位卡-激光").count();
+    const url = page.url();
     record(
       "市场选品/供应链",
-      "保存1688检索书签(TEST)",
-      has ? "PASS" : "FAIL",
-      has ? "" : "书签未出现",
+      "旧选品记录页已下线并跳转",
+      url.includes("/hub/market/etsy-1688") ? "PASS" : "FAIL",
+      url,
+    );
+    await page.goto(`${BASE}/hub/sourcing/batch`, { waitUntil: "networkidle" });
+    const batchUrl = page.url();
+    record(
+      "市场选品/供应链",
+      "旧批量询盘页已下线并跳转",
+      batchUrl.includes("/hub/catalog-intake") ? "PASS" : "FAIL",
+      batchUrl,
     );
   } catch (e) {
-    record("市场选品/供应链", "保存1688检索书签(TEST)", "FAIL", e.message);
+    record("市场选品/供应链", "旧选品页跳转", "FAIL", e.message);
   }
 
   try {

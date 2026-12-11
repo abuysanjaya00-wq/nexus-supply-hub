@@ -13,8 +13,8 @@ export default function CraftPage() {
         title="工艺拆解"
         lede="按产品沉淀材料、工艺、定制与包装要点，为 1688 询盘与核价提供依据。"
         action={
-          <Link href="/hub/inquiries" className="hub-btn hub-link-btn">
-            去批量询盘
+          <Link href="/hub/catalog-intake" className="hub-btn hub-link-btn">
+            去目录导入
           </Link>
         }
       />

@@ -68,12 +68,11 @@ export default function HubOverviewPage() {
         <section className="hub-block">
           <h2 className="hub-block-title">使用说明</h2>
           <ol className="hub-steps">
-            <li>在「Etsy全类目」筛选叶子类目，复制 1688 采购助手指令去选品。</li>
-            <li>把约 20 条 1688 链接贴进「批量询盘」，系统生成待审询盘正文（不自动外发）。</li>
-            <li>供应商回目录（图/表格）后，在「目录导入筛选」粘贴并勾选可做款入库。</li>
+            <li>在「Etsy全类目」筛选叶子类目，复制 1688 采购助手指令，到站外人工选品。</li>
+            <li>拿到货源图/表格后，在「目录导入筛选」粘贴并勾选可做款入库。</li>
             <li>「合作目录」上架后按类目导出 PDF，分享给 Etsy 卖家。</li>
             <li>用上架产品一键生成 Facebook 广告图草稿，吸引卖家合作。</li>
-            <li>卖家填合作问卷 → 自动登记国家/邮箱/WhatsApp 到客户管理。</li>
+            <li>卖家填合作问卷 → 登记国家/邮箱/WhatsApp 到客户管理。</li>
           </ol>
           <p className="hub-muted">
             系统不会自动登录或爬取 1688；所有外发须你人工复制发送。
