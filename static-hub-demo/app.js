@@ -27,7 +27,7 @@
       label: "③ 合作目录",
       items: [
         ["#/hub/partner-catalog", "产品目录管理"],
-        ["./catalog-pro.html", "Catalog Pro 选品报价画册"],
+        ["#/hub/partner-catalog/pro", "Catalog Pro 选品报价画册"],
         ["#/hub/albums", "产品图册"],
         ["#/seller", "卖家预览"],
       ],
@@ -512,6 +512,7 @@
       "#/hub/quotes": ["报价", "记录供应商报价，供核价使用。"],
       "#/hub/costs": ["成本利润", "按进价、运费、费用和售价估算毛利。"],
       "#/hub/partner-catalog": ["产品目录管理", "按类目筛选已批准产品，并可打印分享稿。"],
+      "#/hub/partner-catalog/pro": ["Catalog Pro 选品报价画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。与 Hub 同页，不另开网页。"],
       "#/hub/albums": ["产品图册", "已上架产品的图册卡片，供合作卖家浏览。"],
       "#/seller": ["卖家预览", "合作卖家看到的目录预览。不含内部采购链接。"],
       "#/hub/ads/facebook": ["Facebook 广告图", "用已上架产品生成吸引 Etsy 卖家的素材草稿。"],
@@ -599,7 +600,7 @@
           <p class="lede">ChinaSupply Hub 静态前端。市场发现、目录筛选、合作图册、广告草稿和客户登记都在本机完成，不自动外发。</p>
           <div class="hero-actions">
             <a class="btn" href="#/hub">打开工作台</a>
-            <a class="btn ghost" href="./catalog-pro.html">打开合作目录 · Catalog Pro</a>
+            <a class="btn ghost" href="#/hub/partner-catalog/pro">打开合作目录 · Catalog Pro</a>
             <a class="btn ghost" href="#/hub/product-list">从产品列表开始</a>
           </div>
           <div class="journey-mini">
@@ -628,7 +629,7 @@
   function viewHub() {
     const steps = [
       ["#/hub/product-list", "1", "选品 · 类目指令与产品列表", "导入供应链店铺产品，归入 Etsy 三级类目"],
-      ["./catalog-pro.html", "3b", "合作目录 · Catalog Pro 画册", "粘贴或导入 1688 表格，算价、归类、导出合作画册"],
+      ["#/hub/partner-catalog/pro", "3b", "合作目录 · Catalog Pro 画册", "粘贴或导入 1688 表格，算价、归类、导出合作画册"],
       ["#/hub/catalog-intake", "2", "目录入库 · Etsy 适合度筛选", "粘贴目录，区分推荐与不推荐"],
       ["#/hub/partner-catalog", "3", "上架合作目录 · 打印分享稿", "按类目筛选，打印给合作卖家"],
       ["#/hub/ads/facebook", "4", "生成 Facebook 广告图", "用已上架产品生成素材草稿"],
@@ -1011,11 +1012,16 @@
       <div class="row">
         <label class="field">类目<select id="catalog-l3"><option value="all">全部</option>${cats.map((c) => `<option ${ui.catalogL3 === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
         <button type="button" class="btn" data-act="print">打印分享稿</button>
+        <a class="btn ghost" href="#/hub/partner-catalog/pro">打开 Catalog Pro 画册</a>
       </div>
     </section>
     <section class="panel print-sheet"><h3>合作目录 · ${items.length}</h3>
       <div class="cards">${cards || `<p class="empty">还没有已批准或已上架的产品。</p>`}</div>
     </section>`;
+  }
+
+  function viewCatalogPro() {
+    return `<div id="catalog-pro-host" class="catalog-pro-host"></div>`;
   }
 
   function viewAlbums() {
@@ -1351,6 +1357,7 @@
       case "#/hub/quotes": return viewQuotes();
       case "#/hub/costs": return viewCosts();
       case "#/hub/partner-catalog": return viewPartnerCatalog();
+      case "#/hub/partner-catalog/pro": return viewCatalogPro();
       case "#/hub/albums": return viewAlbums();
       case "#/seller": return viewSeller();
       case "#/hub/ads/facebook": return viewFacebookAds();
@@ -1428,6 +1435,10 @@
     document.querySelectorAll("form[data-form]").forEach((form) => {
       form.addEventListener("submit", onForm);
     });
+    const catalogHost = document.getElementById("catalog-pro-host");
+    if (catalogHost && window.CatalogPro && typeof window.CatalogPro.mount === "function") {
+      window.CatalogPro.mount(catalogHost);
+    }
     const q = document.getElementById("product-q");
     if (q) q.addEventListener("change", () => { ui.productQ = q.value; render(); });
     const l3 = document.getElementById("product-l3");

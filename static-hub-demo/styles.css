@@ -448,6 +448,17 @@ th { color: var(--muted); font-size: 0.74rem; font-weight: 700; }
 }
 .etsy-hit:hover { border-color: var(--accent); }
 
+.catalog-pro-host {
+  margin: 0;
+  min-width: 0;
+}
+.main:has(.catalog-pro-host) {
+  padding-bottom: 1rem;
+}
+.main:has(.catalog-pro-host) .top {
+  margin-bottom: 0.75rem;
+}
+
 @media print {
   .sidebar, .sidebar-foot, .menu-btn, .no-print, .top .pill { display: none !important; }
   .app { display: block; }
