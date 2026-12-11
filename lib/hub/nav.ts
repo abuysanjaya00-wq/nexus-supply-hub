@@ -18,8 +18,8 @@ export type HubNavGroup = {
 };
 
 /**
- * Journey-first navigation. Secondary research tools stay reachable but
- * the primary path matches: Etsy类目 → 1688选品询盘 → 目录 → 广告 → CRM.
+ * Journey-first navigation. Primary path:
+ * Etsy类目 → 目录导入 → 合作目录 → 广告 → CRM.
  */
 export const HUB_NAV: HubNavGroup[] = [
   {
@@ -32,8 +32,6 @@ export const HUB_NAV: HubNavGroup[] = [
     label: "① 选品",
     children: [
       { href: "/hub/market/etsy-1688", label: "Etsy全类目·1688指令" },
-      { href: "/hub/sourcing", label: "1688选品记录" },
-      { href: "/hub/sourcing/batch", label: "20链接批量询盘" },
       { href: "/hub/market", label: "类目研究(辅助)" },
     ],
   },
@@ -109,30 +107,24 @@ export const HUB_JOURNEY = [
   },
   {
     step: 2,
-    title: "粘贴约 20 条 1688 链接询盘",
-    href: "/hub/sourcing/batch",
-    blurb: "生成待审 AI 询盘正文，人工复制发送",
-  },
-  {
-    step: 3,
     title: "导入目录并筛选可做款",
     href: "/hub/catalog-intake",
     blurb: "粘贴 CSV / 表格行 / 链接清单，标记可做并入库",
   },
   {
-    step: 4,
+    step: 3,
     title: "上架合作目录 · 导出 PDF",
     href: "/hub/partner-catalog",
     blurb: "按类目筛选，导出可分享给客户的目录 PDF",
   },
   {
-    step: 5,
+    step: 4,
     title: "生成 Facebook 广告图",
     href: "/hub/ads/facebook",
     blurb: "用已上架目录产品自动生成吸引 Etsy 卖家的素材",
   },
   {
-    step: 6,
+    step: 5,
     title: "问卷获客 · WhatsApp CRM",
     href: "/hub/leads/survey",
     blurb: "登记国家/邮箱/WhatsApp，转入客户管理",
@@ -159,11 +151,7 @@ export function findHubGroupId(pathname: string): string | null {
     ) {
       return group.id;
     }
-    if (
-      group.id === "select" &&
-      (pathname.startsWith("/hub/market") ||
-        pathname.startsWith("/hub/sourcing"))
-    ) {
+    if (group.id === "select" && pathname.startsWith("/hub/market")) {
       return group.id;
     }
     if (

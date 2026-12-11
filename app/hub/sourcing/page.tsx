@@ -1,10 +1,6 @@
-import { Suspense } from "react";
-import SourcingClient from "./sourcing-client";
+import { redirect } from "next/navigation";
 
-export default function SourcingPage() {
-  return (
-    <Suspense fallback={<div className="hub-panel hub-muted">加载中…</div>}>
-      <SourcingClient />
-    </Suspense>
-  );
+/** Removed: 1688选品记录 — keep URL so old bookmarks land on the live选品页. */
+export default function SourcingPageRemoved() {
+  redirect("/hub/market/etsy-1688");
 }
