@@ -490,6 +490,8 @@ export function createSeedState(): HubState {
     quote_requests: [],
     asset_downloads: [],
     catalog_archives: [],
+    supply_products: [],
+    shop_templates: [],
     audit: [
       {
         id: "aud-1",

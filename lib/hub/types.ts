@@ -346,6 +346,72 @@ export type CatalogArchive = {
   notes: string;
 };
 
+/** One SKU imported from a supply-store product export (选品·产品列表). */
+export type SupplyListProduct = {
+  id: string;
+  batch_id: string;
+  shop_label: string;
+  seq: string;
+  title: string;
+  offer_id: string;
+  offer_url: string;
+  image_url: string;
+  price: string;
+  dropship_price: string;
+  sales: string;
+  reviews: string;
+  monthly_orders: string;
+  monthly_dropship: string;
+  ship_time: string;
+  listed_at: string;
+  source_category: string;
+  tags: string;
+  etsy_l1_id: number | null;
+  etsy_l2_id: number | null;
+  etsy_l3_id: number | null;
+  etsy_path_en: string[];
+  etsy_path_zh: string[];
+  craft: string;
+  confidence: "high" | "medium" | "low";
+  imported_at: string;
+};
+
+/** Etsy listing draft inside a shop template. */
+export type EtsyListingTemplate = {
+  product_id: string;
+  title: string;
+  description: string;
+  tags: string[];
+  materials: string[];
+  category_path: string;
+  price_note: string;
+  image_url: string;
+  offer_url: string;
+};
+
+/**
+ * Auto-generated Etsy shop opening template for one L3 category + craft bucket.
+ * Ready when product_count meets the threshold.
+ */
+export type EtsyShopTemplate = {
+  id: string;
+  etsy_l3_id: number;
+  etsy_l1_id: number | null;
+  etsy_l2_id: number | null;
+  etsy_path_en: string[];
+  etsy_path_zh: string[];
+  craft: string;
+  product_ids: string[];
+  product_count: number;
+  shop_name: string;
+  shop_tagline: string;
+  about: string;
+  listing_templates: EtsyListingTemplate[];
+  ready: boolean;
+  reason: string;
+  created_at: string;
+};
+
 export type AuditLog = {
   id: string;
   at: string;
@@ -396,6 +462,10 @@ export type HubState = {
   leads: Lead[];
   searches: SearchBookmark[];
   catalog_archives: CatalogArchive[];
+  /** Supply-store product list imports (选品 · 产品列表). */
+  supply_products: SupplyListProduct[];
+  /** Auto shop templates derived from supply_products L3 + craft buckets. */
+  shop_templates: EtsyShopTemplate[];
   evidences: EvidenceRecord[];
   catalog_grants: CatalogGrant[];
   quote_requests: QuoteRequest[];
