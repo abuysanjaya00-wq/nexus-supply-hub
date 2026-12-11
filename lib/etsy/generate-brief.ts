@@ -143,25 +143,61 @@ function keywordsFromNode(
   return rotated.map((k) => clipPhrase(k, 18)).slice(0, 3);
 }
 
-/** Light craft hint from THIS leaf/path wording only — not from sibling rules. */
+/**
+ * Craft hints from leaf + parent wording.
+ * Do NOT match bare root "Accessories" — that forced 滴胶 onto almost every
+ * costume/accessory leaf (masks, wands, bags, etc.).
+ */
 function craftsFromNode(node: EtsyCategoryNode): string[] {
-  const blob = `${node.path_en.join(" ")} ${node.name_en} ${node.name_zh}`.toLowerCase();
-  if (/cloth|dress|gown|suit|apparel|服装|裙|纱|衫/.test(blob)) {
+  const leaf = `${node.name_en} ${node.name_zh}`.toLowerCase();
+  const parent = (node.path_en.at(-2) || "").toLowerCase();
+  const focus = `${parent} ${leaf}`;
+  const path = node.path_en.join(" ").toLowerCase();
+
+  if (/mask|面具|prosthetic|prosthetics|义肢/.test(focus)) {
+    return ["注塑", "喷涂"];
+  }
+  if (/wand|魔杖|weapon|weapons|武器|sword|刀|blade/.test(focus)) {
+    return ["注塑", "喷涂"];
+  }
+  if (
+    /tail|尾巴|horn|角|ear|ears|耳/.test(focus) &&
+    /costume|cosplay|配件/.test(path)
+  ) {
+    return ["车缝", "手工组装"];
+  }
+  if (/facial hair|beard|mustache|须|胡须|wig|假发/.test(focus)) {
+    return ["粘合", "手工组装"];
+  }
+  if (/candy bag|treat bag|袋|pouch|pack/.test(focus) && /costume|party|halloween/.test(path)) {
+    return ["车缝", "印花"];
+  }
+  if (/cloth|dress|gown|suit|apparel|服装|裙|纱|衫|costume clothing/.test(focus)) {
     return ["车缝", "刺绣"];
   }
-  if (/shoe|heel|靴|鞋/.test(blob)) return ["车缝", "粘合"];
-  if (/jewel|ring|necklace|earring|首饰|戒|项链/.test(blob)) {
+  if (/shoe|heel|靴|鞋/.test(focus)) return ["车缝", "粘合"];
+  if (/jewel|ring|necklace|earring|bracelet|首饰|戒|项链|手链/.test(focus)) {
     return ["镶嵌", "电镀"];
   }
-  if (/paper|invitation|card|请柬|纸|座位卡|菜单/.test(blob)) {
+  if (/paper|invitation|card|请柬|纸|座位卡|菜单/.test(focus)) {
     return ["印刷", "烫金"];
   }
-  if (/decor|sign|摆件|装饰|迎宾|桌卡/.test(blob)) {
+  if (/decor|sign|摆件|迎宾|桌卡|wall art/.test(focus)) {
     return ["激光切割", "UV打印"];
   }
-  if (/bag|purse|包/.test(blob)) return ["车缝", "印花"];
-  if (/accessories|头饰|配饰|胸花/.test(blob)) return ["手工组装", "滴胶"];
-  return ["可定制"];
+  if (/bag|purse|手包|托特/.test(focus)) return ["车缝", "印花"];
+  // 滴胶 only when the leaf itself looks resin / hair / floral accessory
+  if (
+    /resin|epoxy|滴胶|brooch|胸花|boutonniere|hair pin|hair clip|发夹|发簪|headband|头饰|hair accessory/.test(
+      focus,
+    )
+  ) {
+    return ["手工组装", "滴胶"];
+  }
+  if (/keychain|钥匙扣|charm|吊坠挂件/.test(focus)) {
+    return ["金属铸造", "电镀"];
+  }
+  return ["现货组装", "可定制"];
 }
 
 /**
