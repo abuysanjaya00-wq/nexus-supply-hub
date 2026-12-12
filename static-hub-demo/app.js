@@ -835,10 +835,10 @@
     return `
       <div class="app">
         <aside class="sidebar ${ui.menuOpen ? "is-open" : ""}">
-          <p class="brand-kicker">ChinaSupply Hub</p>
-          <h1 class="brand">经营中枢</h1>
+          <p class="brand-kicker">JURESO</p>
+          <h1 class="brand">JURESO</h1>
           <p class="brand-note">选品 · 产品总库 · Catalog Pro<br />本机存储 · 不自动外发</p>
-          <nav class="nav" aria-label="ChinaSupply Hub 导航">${navHtml()}</nav>
+          <nav class="nav" aria-label="JURESO 导航">${navHtml()}</nav>
           <div class="sidebar-foot">
             <button type="button" class="btn ghost" data-act="seed">载入示例数据</button>
             <button type="button" class="btn ghost" data-act="clear">清除本机数据</button>
@@ -866,13 +866,13 @@
     return `
       <div class="landing">
         <header class="landing-bar">
-          <div class="landing-brand"><span class="mark">CSH</span> ChinaSupply Hub</div>
+          <div class="landing-brand"><span class="mark">JR</span> JURESO</div>
           <a class="btn" href="#/hub/market/etsy-1688">进入选品中心</a>
         </header>
         <section class="landing-hero">
           <p class="kicker">选品中心 → 产品总库 → Catalog Pro</p>
-          <h1>ChinaSupply Hub</h1>
-          <p class="lede">精简版经营中枢：1688 选品指令、产品总库导入与 Catalog Pro 画册。数据存本机浏览器，不连接 Etsy，不自动外发。</p>
+          <h1>JURESO</h1>
+          <p class="lede">JURESO 经营工作台：1688 选品指令、产品总库导入与 Catalog Pro 画册。数据存本机浏览器，不连接 Etsy，不自动外发。</p>
           <div class="hero-actions">
             <a class="btn" href="#/hub/market/etsy-1688">选品中心</a>
             <a class="btn ghost" href="#/hub/product-list">产品总库</a>
@@ -1589,7 +1589,7 @@
     const items = state.products.filter((p) => p.catalog_status === "已上架");
     const drafts = state.ads
       .filter((a) => a.platform === "Facebook")
-      .map((a) => `<article class="ad-card"><p>ChinaSupply · for Etsy sellers</p><h3>${esc(a.headline)}</h3><p>${esc(a.body)}</p><p>${esc(a.cta)}</p></article>`)
+      .map((a) => `<article class="ad-card"><p>JURESO · for Etsy sellers</p><h3>${esc(a.headline)}</h3><p>${esc(a.body)}</p><p>${esc(a.cta)}</p></article>`)
       .join("");
     return `<section class="panel no-print"><h3>从已上架产品生成</h3>
       <div class="row">${
