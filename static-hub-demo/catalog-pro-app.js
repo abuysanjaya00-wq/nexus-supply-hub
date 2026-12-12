@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫水印/Logo</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/工艺…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">水印 / Logo 扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫水印/Logo</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应链…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；店铺规划按供应链拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">水印 / Logo 扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -260,9 +260,9 @@ const UNDO_LIMIT = 25;
 /** Catalog view: category browse vs Etsy-style shop plan */
 let catalogViewMode = 'category'; // 'category' | 'shops'
 let currentShopId = 'all';
-let shopPlan = { version: 2, maxPerShop: 200, builtAt: '', shops: [] };
-/** v7: shops grouped by catalog category (L2), not craft — avoids mixed assortments. */
-const LS_SHOP_PLAN = 'b2b_shop_plan_v7';
+let shopPlan = { version: 3, maxPerShop: 200, builtAt: '', shops: [] };
+/** v8: shops grouped by supply chain / supplier — one supplier per shop family. */
+const LS_SHOP_PLAN = 'b2b_shop_plan_v8';
 const SHOP_MAX_PRODUCTS = 200;
 
 /* ---------- Toast ---------- */
@@ -351,124 +351,105 @@ function normalizeCategoryLabel(raw, fallback) {
   return s.slice(0, 48);
 }
 
+/** Normalize supplier / supply-chain labels used for Etsy shop grouping. */
+function normalizeSupplierName(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+  if (!s || s === '-' || s === '—' || /未标注|未知|未填|null|undefined/i.test(s)) return '未标注供应链';
+  return s.slice(0, 64);
+}
+
+function supplierOfItem(it) {
+  return normalizeSupplierName(
+    (it && (it.supplier || it.supplier_name || it.shop || it.vendor)) || '',
+  );
+}
+
 /**
- * Shop assortment key: same L2 (product category) stays in one shop.
- * L1 alone is too broad (e.g. 文创主题 mixes jewelry + home). Prefer L2;
- * fall back to L1 when L2 is empty/默认.
+ * Shop assortment key: same supply chain / supplier stays in one shop.
+ * Different suppliers never share a shop.
  */
-function shopCategoryOfItem(it) {
-  const l1 = normalizeCategoryLabel(it && it.categoryL1, '未分类');
-  let l2 = normalizeCategoryLabel(it && it.categoryL2, '');
-  if (!l2 || l2 === '默认' || l2 === '未分类') {
-    if (l1 === '未分类') return { key: '未分类', l1: '未分类', l2: '未分类', labelZh: '未分类' };
-    return { key: l1, l1, l2: l2 || '默认', labelZh: l1 };
+function shopSupplierOfItem(it) {
+  const labelZh = supplierOfItem(it);
+  return { key: labelZh, labelZh, supplier: labelZh };
+}
+
+/** English-ish shop label from supplier name. */
+function supplierToShopEnglish(labelZh) {
+  if (!labelZh || labelZh === '未标注供应链') return 'Unassigned Supply';
+  if (/^[A-Za-z0-9 .,&'/-]+$/.test(labelZh)) {
+    return /shop|studio|store|supply/i.test(labelZh) ? labelZh : `${labelZh} Shop`;
   }
-  // Disambiguate identical L2 under different L1s.
-  const key = `${l1}›${l2}`;
-  return { key, l1, l2, labelZh: l2 };
+  // Keep a short readable EN wrapper; Chinese name stays in nameZh.
+  const short = labelZh.length > 18 ? `${labelZh.slice(0, 16)}…` : labelZh;
+  return `${short} Supply`;
 }
 
-/** Rough English shop label for Etsy-style covers (category-based). */
 function categoryToShopEnglish(labelZh) {
-  const map = {
-    '珠宝手表': 'Jewelry & Watches',
-    '服装配饰': 'Apparel & Accessories',
-    '家居装饰': 'Home Decor',
-    '收纳整理': 'Storage & Organization',
-    '餐饮用具': 'Kitchen & Dining',
-    '家用纺织': 'Home Textiles',
-    '餐桌装饰': 'Table Decor',
-    '节庆派对': 'Party & Celebration',
-    '家清个护': 'Home Care',
-    '户外园林': 'Garden & Outdoor',
-    '宠物用品': 'Pet Supplies',
-    '手机配件': 'Phone Accessories',
-    '钱包箱包': 'Bags & Wallets',
-    '汽摩用品': 'Auto Accessories',
-    '玩具游戏': 'Toys & Games',
-    '美容健康': 'Beauty & Wellness',
-    '办公文具': 'Office & Stationery',
-    '美国节日': 'US Holidays',
-    '重要节日': 'Special Holidays',
-    '人生礼赞': 'Life Celebrations',
-    '季节礼选': 'Seasonal Gifts',
-    '深情怀念': 'Memorial Gifts',
-    '体育运动': 'Sports',
-    '居家生活': 'Home Lifestyle',
-    '户外娱乐': 'Outdoor Recreation',
-    '爱宠人士': 'Pet Lovers',
-    '送她礼物': 'Gifts for Her',
-    '送他礼物': 'Gifts for Him',
-    '节庆主题': 'Holiday Themes',
-    '兴趣主题': 'Hobby Themes',
-    '人物主题': 'People Themes',
-    '文创主题': 'Lifestyle Goods',
-    '未分类': 'Uncategorized',
-  };
-  if (map[labelZh]) return map[labelZh];
-  if (/^[A-Za-z0-9 .,&'/-]+$/.test(labelZh)) return labelZh;
-  return 'Category Shop';
+  return supplierToShopEnglish(labelZh);
 }
 
-/** @deprecated kept for covers that still show craft; prefer categoryToShopEnglish */
 function craftToShopEnglish(craft) {
-  return categoryToShopEnglish(craft);
+  return supplierToShopEnglish(craft);
 }
 
 function shopSlug(label, part) {
-  const base = String(label || 'category')
+  const base = String(label || 'supply')
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 28) || 'category';
+    .slice(0, 28) || 'supply';
   return `shop-${base}-${part}`;
 }
 
 /**
- * Split catalog items into Etsy-style shops:
- * same category (L2) stays together; different categories never share a shop.
+ * Split catalog items into Etsy-style shops by supply chain:
+ * same supplier together; different suppliers never mix.
  * Each shop capped at maxPerShop (default 200).
  */
-function groupItemsIntoShopsByCategory(items, maxPerShop) {
+function groupItemsIntoShopsBySupplier(items, maxPerShop) {
   const max = Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS);
   const groups = new Map();
   (items || []).forEach((it, idx) => {
-    const cat = shopCategoryOfItem(it);
-    if (!groups.has(cat.key)) groups.set(cat.key, { cat, list: [] });
-    groups.get(cat.key).list.push({ it, idx });
+    const sup = shopSupplierOfItem(it);
+    if (!groups.has(sup.key)) groups.set(sup.key, { sup, list: [] });
+    groups.get(sup.key).list.push({ it, idx });
   });
 
   const keys = [...groups.keys()].sort((a, b) => {
-    if (a === '未分类') return 1;
-    if (b === '未分类') return -1;
+    if (a === '未标注供应链') return 1;
+    if (b === '未标注供应链') return -1;
     return groups.get(b).list.length - groups.get(a).list.length
-      || groups.get(a).cat.labelZh.localeCompare(groups.get(b).cat.labelZh, 'zh');
+      || groups.get(a).sup.labelZh.localeCompare(groups.get(b).sup.labelZh, 'zh');
   });
 
   const shops = [];
   keys.forEach((key) => {
-    const { cat, list: raw } = groups.get(key);
+    const { sup, list: raw } = groups.get(key);
     const list = raw.slice().sort((a, b) => {
-      const sa = num(a.it._seq, a.idx);
-      const sb = num(b.it._seq, b.idx);
-      return sa - sb;
+      // Keep same-category items adjacent within a supplier shop.
+      const ca = `${a.it.categoryL1 || ''}|${a.it.categoryL2 || ''}`;
+      const cb = `${b.it.categoryL1 || ''}|${b.it.categoryL2 || ''}`;
+      const cCmp = ca.localeCompare(cb, 'zh');
+      if (cCmp) return cCmp;
+      return num(a.it._seq, a.idx) - num(b.it._seq, b.idx);
     });
     const parts = Math.max(1, Math.ceil(list.length / max));
     for (let p = 0; p < parts; p += 1) {
       const slice = list.slice(p * max, (p + 1) * max);
       const part = p + 1;
-      const en = categoryToShopEnglish(cat.labelZh);
+      const en = supplierToShopEnglish(sup.labelZh);
       const pad = String(part).padStart(2, '0');
-      const nameEn = parts > 1 ? `${en} Shop ${pad}` : `${en} Shop`;
+      const nameEn = parts > 1 ? `${en} ${pad}` : en;
       const nameZh = parts > 1
-        ? `${cat.labelZh} · 店铺 ${part}/${parts}`
-        : `${cat.labelZh} · Etsy 店铺`;
+        ? `${sup.labelZh} · 店铺 ${part}/${parts}`
+        : `${sup.labelZh} · Etsy 店铺`;
       shops.push({
-        id: shopSlug(cat.labelZh, part),
-        categoryKey: cat.key,
-        categoryL1: cat.l1,
-        categoryL2: cat.l2,
-        craft: cat.labelZh, // legacy field: used as short label in older PDF templates
+        id: shopSlug(sup.labelZh, part),
+        supplier: sup.labelZh,
+        categoryKey: sup.key,
+        categoryL1: '',
+        categoryL2: '',
+        craft: sup.labelZh, // legacy short label
         part,
         parts,
         nameEn,
@@ -482,9 +463,18 @@ function groupItemsIntoShopsByCategory(items, maxPerShop) {
   return shops;
 }
 
-/** @deprecated alias — shops are category-based now */
+/** @deprecated alias — shops are supplier/supply-chain based now */
+function groupItemsIntoShopsByCategory(items, maxPerShop) {
+  return groupItemsIntoShopsBySupplier(items, maxPerShop);
+}
+
+/** @deprecated alias */
 function groupItemsIntoShopsByCraft(items, maxPerShop) {
-  return groupItemsIntoShopsByCategory(items, maxPerShop);
+  return groupItemsIntoShopsBySupplier(items, maxPerShop);
+}
+
+function shopCategoryOfItem(it) {
+  return shopSupplierOfItem(it);
 }
 
 function saveShopPlan() {
@@ -503,9 +493,10 @@ function loadShopPlan() {
 function rebuildShopPlan(opts) {
   opts = opts || {};
   enrichCraftFromHubSupply();
+  enrichSupplierFromHubSupply();
   normalizeItemCategories();
   const max = Number(opts.maxPerShop) || SHOP_MAX_PRODUCTS;
-  const shops = groupItemsIntoShopsByCategory(parsedItems, max);
+  const shops = groupItemsIntoShopsBySupplier(parsedItems, max);
   // Persist shop assignment onto items for export stability.
   parsedItems.forEach((it) => {
     delete it.shop_id;
@@ -516,13 +507,16 @@ function rebuildShopPlan(opts) {
     shop.itemIndexes.forEach((idx) => {
       const it = parsedItems[idx];
       if (!it) return;
+      if (shop.supplier && shop.supplier !== '未标注供应链') {
+        it.supplier = shop.supplier;
+      }
       it.shop_id = shop.id;
       it.shop_name = shop.nameZh;
       it.shop_name_en = shop.nameEn;
     });
   });
   shopPlan = {
-    version: 2,
+    version: 3,
     maxPerShop: max,
     builtAt: new Date().toISOString(),
     shops: shops.map(({ itemIndexes, ...rest }) => rest),
@@ -532,17 +526,20 @@ function rebuildShopPlan(opts) {
   return shopPlan;
 }
 
-/** Pull craft from Hub supply localStorage when Catalog items lack it. */
-function enrichCraftFromHubSupply() {
-  let supply = [];
+function loadHubSupplyRows() {
   try {
     const raw = localStorage.getItem('csh-static-hub-v1');
-    if (!raw) return 0;
+    if (!raw) return [];
     const state = JSON.parse(raw);
-    supply = Array.isArray(state.supply) ? state.supply : [];
+    return Array.isArray(state.supply) ? state.supply : [];
   } catch (e) {
-    return 0;
+    return [];
   }
+}
+
+/** Pull craft from Hub supply localStorage when Catalog items lack it. */
+function enrichCraftFromHubSupply() {
+  const supply = loadHubSupplyRows();
   if (!supply.length) return 0;
   const byHub = new Map();
   const byLink = new Map();
@@ -564,6 +561,36 @@ function enrichCraftFromHubSupply() {
       n += 1;
     } else if (!it.craft) {
       it.craft = '未标注工艺';
+    }
+  });
+  return n;
+}
+
+/** Pull supplier / supply-chain name from Hub supply when Catalog items lack it. */
+function enrichSupplierFromHubSupply() {
+  const supply = loadHubSupplyRows();
+  if (!supply.length) return 0;
+  const byHub = new Map();
+  const byLink = new Map();
+  supply.forEach((p) => {
+    const supplier = normalizeSupplierName(p.shop || p.supplier_name || p.supplier || p.vendor || '');
+    const hubId = String(p.product_id || p.id || '').trim();
+    const link = String(p.link1688 || p.product_url || '').trim().toLowerCase();
+    if (hubId) byHub.set(hubId, supplier);
+    if (link) byLink.set(link, supplier);
+  });
+  let n = 0;
+  parsedItems.forEach((it) => {
+    const cur = supplierOfItem(it);
+    if (cur !== '未标注供应链') return;
+    const hubId = String(it.hub_product_id || '').trim();
+    const link = String(it.link1688 || '').trim().toLowerCase();
+    const supplier = (hubId && byHub.get(hubId)) || (link && byLink.get(link)) || '';
+    if (supplier && supplier !== '未标注供应链') {
+      it.supplier = supplier;
+      n += 1;
+    } else if (!it.supplier) {
+      it.supplier = '未标注供应链';
     }
   });
   return n;
@@ -614,7 +641,7 @@ function planEtsyShops() {
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
-  toast(`已按类目拆成 ${plan.shops.length} 个 Etsy 店铺（同类同店，每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
+  toast(`已按供应链拆成 ${plan.shops.length} 个 Etsy 店铺（同供应链同店，不混货源，每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
 }
 
 function switchShop(id) {
@@ -643,8 +670,8 @@ function renderShopPlanList() {
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
   </button>`).join('');
-  html += `<div class="shop-plan-hint">规则：同类目（二级类目）进同一店，不同类目不混店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 导出 PDF 时每店先封面再产品页。</div>
-  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按类目规划</button>`;
+  html += `<div class="shop-plan-hint">规则：同一供应链/供应商进同一店，不同供应链不混店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 店内按类目相邻排列。导出 PDF 时每店先封面再产品页。</div>
+  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按供应链规划</button>`;
   host.innerHTML = html;
 }
 
@@ -662,14 +689,13 @@ function buildShopCoverHtml(shop, opts) {
       <h1 class="shop-cover-title">${esc(shop.nameEn)}</h1>
       <p class="shop-cover-sub">${esc(shop.nameZh)}</p>
       <div class="shop-cover-meta">
-        <span>Category / 类目：${esc(shop.categoryL2 || shop.craft || shop.nameZh)}</span>
-        <span>${esc(shop.categoryL1 || '')}</span>
+        <span>Supply / 供应链：${esc(shop.supplier || shop.craft || shop.nameZh)}</span>
         <span>${shop.count} listings</span>
         <span>Cap ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}/shop</span>
         ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
       </div>
       <div class="shop-cover-grid">${thumbs || '<div class="shop-cover-thumb empty">Empty</div>'}</div>
-      <p class="shop-cover-foot">Same-category assortment · ready for Etsy-style album PDF</p>
+      <p class="shop-cover-foot">Same-supplier assortment · ready for Etsy-style album PDF</p>
     </div>
   </section>`;
 }
@@ -703,7 +729,7 @@ function buildShopCatalogHtml(shopsOrId, opts) {
       sections.push(`<section class="sheet">
         <header class="sheet-head">
           <strong>${esc(shop.nameEn)}</strong>
-          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.categoryL2 || shop.craft || '')}</span>
+          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.supplier || shop.craft || '')}</span>
         </header>
         <div class="catalog-grid">${cards}</div>
       </section>`);
@@ -2129,6 +2155,7 @@ function detectColumns(headers) {
     volumeIdx: find(/体积|容量|Volume/i),
     sizeIdx: find(/尺寸|规格|Size|Dimension/i),
     craftIdx: find(/工艺|制作工艺|Craft|Technique|Process/i),
+    supplierIdx: find(/供应商名称|供应商|厂家|工厂|店铺名|店铺|货源|供应链|Seller|Vendor|Supplier|Shop\s*Name|Store/i),
   };
 }
 
@@ -2183,6 +2210,7 @@ function buildItem(row, cols, fallbackCat, meta) {
   if (!volumeCm3 && weightKg > 0) volumeCm3 = Math.max(50, weightKg * 1000 / 0.3);
 
   const craftRaw = cols.craftIdx !== -1 ? String(row[cols.craftIdx] ?? '').trim() : '';
+  const supplierRaw = cols.supplierIdx !== -1 ? String(row[cols.supplierIdx] ?? '').trim() : '';
   return {
     title,
     categoryL1: l1, categoryL2: l2,
@@ -2193,6 +2221,7 @@ function buildItem(row, cols, fallbackCat, meta) {
     customPrices: {},
     desc: '',
     craft: normalizeCraftName(craftRaw),
+    supplier: normalizeSupplierName(supplierRaw),
     _seq: meta.seq
   };
 }
@@ -2524,7 +2553,7 @@ function renderPages() {
           : itemsForShop(shop).map((item) => ({ item, idx: parsedItems.indexOf(item) }));
         if (search) {
           pairs = pairs.filter(({ item }) => {
-            const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.shop_name_en, item.shop_name]
+            const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.supplier, item.supplier_name, item.shop, item.shop_name_en, item.shop_name]
               .join(' ').toLowerCase();
             return hay.includes(search);
           });
@@ -2541,7 +2570,7 @@ function renderPages() {
     if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
     if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
     if (search) {
-      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft].join(' ').toLowerCase();
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.supplier, item.supplier_name, item.shop].join(' ').toLowerCase();
       if (!hay.includes(search)) return;
     }
     filtered.push({ item, idx });
@@ -3176,7 +3205,7 @@ function printCatalog() {
     if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
     if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
     if (search) {
-      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft].join(' ').toLowerCase();
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.supplier, item.supplier_name, item.shop].join(' ').toLowerCase();
       if (!hay.includes(search)) return;
     }
     filtered.push(item);
@@ -3239,7 +3268,7 @@ function hardReset() {
   pushUndo('清空数据');
   parsedItems = [];
   localStorage.removeItem(LS_ITEMS);
-  shopPlan = { version: 1, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
+  shopPlan = { version: 3, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
   try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
   currentShopId = 'all';
@@ -3520,6 +3549,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
         customPrices: {},
         desc: String(p.tags || "").trim(),
         craft: normalizeCraftName(p.craft || p.工艺 || ""),
+        supplier: normalizeSupplierName(p.shop || p.supplier_name || p.supplier || p.vendor || ""),
         _seq: ++seq,
         hub_product_id: hubId,
       };
@@ -3611,9 +3641,15 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     rebuildShopPlan,
     groupItemsIntoShopsByCraft,
     groupItemsIntoShopsByCategory,
+    groupItemsIntoShopsBySupplier,
     shopCategoryOfItem,
+    shopSupplierOfItem,
+    supplierOfItem,
+    normalizeSupplierName,
+    supplierToShopEnglish,
     categoryToShopEnglish,
     normalizeCraftName,
+    enrichSupplierFromHubSupply,
     scoreTextOverlayPanel,
     scanLogoWatermarks,
     deleteLogoFlaggedItems,
