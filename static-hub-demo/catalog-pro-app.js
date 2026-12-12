@@ -261,8 +261,8 @@ const UNDO_LIMIT = 25;
 let catalogViewMode = 'category'; // 'category' | 'shops'
 let currentShopId = 'all';
 let shopPlan = { version: 5, maxPerShop: 200, builtAt: '', shops: [] };
-/** v10: title-theme shops + auto-designed brand shop names. */
-const LS_SHOP_PLAN = 'b2b_shop_plan_v10';
+/** v11: title-theme shops + designed names + hard 200 cap with kept indexes. */
+const LS_SHOP_PLAN = 'b2b_shop_plan_v11';
 /** Hard cap: every Etsy shop holds at most 200 listings. */
 const SHOP_MAX_PRODUCTS = 200;
 
@@ -541,12 +541,15 @@ function craftToShopEnglish(craft) {
 }
 
 function shopSlug(label, part) {
-  const base = String(label || 'theme')
+  const raw = String(label || 'theme');
+  const base = raw
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 28) || 'theme';
-  return `shop-${base}-${part}`;
+    .slice(0, 24) || 'theme';
+  // Include a short hash so truncated keys cannot collide across themes.
+  const h = Math.abs(hashStr(raw)).toString(36).slice(0, 4);
+  return `shop-${base}-${h}-${part}`;
 }
 
 /**
@@ -657,8 +660,16 @@ function loadShopPlan() {
 function shopPlanExceedsCap(plan) {
   const max = SHOP_MAX_PRODUCTS;
   const shops = (plan && plan.shops) || [];
+  if (!shops.length && parsedItems.length) return true;
   if (Number(plan && plan.maxPerShop) !== max) return true;
-  return shops.some((s) => Number(s.count || 0) > max || (Array.isArray(s.itemIndexes) && s.itemIndexes.length > max) || (Array.isArray(s.itemSeqs) && s.itemSeqs.length > max));
+  return shops.some((s) => {
+    const n = Math.max(
+      Number(s.count || 0),
+      Array.isArray(s.itemIndexes) ? s.itemIndexes.length : 0,
+      Array.isArray(s.itemSeqs) ? s.itemSeqs.length : 0,
+    );
+    return n > max;
+  });
 }
 
 function rebuildShopPlan(opts) {
@@ -674,7 +685,20 @@ function rebuildShopPlan(opts) {
     it.shop_theme_en = theme.en;
   });
   const max = SHOP_MAX_PRODUCTS; // fixed 200 / shop
-  const shops = groupItemsIntoShopsByTitleTheme(parsedItems, max);
+  let shops = groupItemsIntoShopsByTitleTheme(parsedItems, max);
+  // Safety: never persist a shop over the hard cap.
+  shops = shops.map((shop) => {
+    const idxs = (shop.itemIndexes || []).slice(0, max);
+    return Object.assign({}, shop, {
+      itemIndexes: idxs,
+      itemSeqs: idxs.map((idx) => {
+        const it = parsedItems[idx];
+        return it && it._seq != null ? it._seq : `idx:${idx}`;
+      }),
+      count: idxs.length,
+    });
+  }).filter((s) => s.count > 0);
+
   // Persist shop assignment onto items for export stability.
   parsedItems.forEach((it) => {
     delete it.shop_id;
@@ -682,7 +706,7 @@ function rebuildShopPlan(opts) {
     delete it.shop_name_en;
   });
   shops.forEach((shop) => {
-    shop.itemIndexes.forEach((idx) => {
+    (shop.itemIndexes || []).forEach((idx) => {
       const it = parsedItems[idx];
       if (!it) return;
       it.shop_theme_key = shop.themeKey || it.shop_theme_key;
@@ -697,7 +721,11 @@ function rebuildShopPlan(opts) {
     version: 5,
     maxPerShop: max,
     builtAt: new Date().toISOString(),
-    shops: shops.map(({ itemIndexes, ...rest }) => rest),
+    // Keep itemIndexes so render/PDF can enforce the 200 cap reliably.
+    shops: shops.map((shop) => Object.assign({}, shop, {
+      itemIndexes: (shop.itemIndexes || []).slice(0, max),
+      count: Math.min(max, (shop.itemIndexes || []).length || shop.count || 0),
+    })),
   };
   saveShopPlan();
   try { saveItems(true); } catch (e) {}
@@ -778,16 +806,31 @@ function getShopById(id) {
   return (shopPlan.shops || []).find((s) => s.id === id) || null;
 }
 
-function itemsForShop(shop) {
+function resolveShopItemIndexes(shop) {
   if (!shop) return [];
   if (Array.isArray(shop.itemIndexes) && shop.itemIndexes.length) {
-    return shop.itemIndexes.map((i) => parsedItems[i]).filter(Boolean);
+    return shop.itemIndexes
+      .map((i) => Number(i))
+      .filter((i) => Number.isInteger(i) && i >= 0 && i < parsedItems.length)
+      .slice(0, SHOP_MAX_PRODUCTS);
   }
-  const set = new Set(shop.itemSeqs || []);
-  return parsedItems.filter((it, idx) => {
-    const key = it._seq != null ? it._seq : `idx:${idx}`;
-    return set.has(key) || it.shop_id === shop.id;
-  });
+  const set = new Set((shop.itemSeqs || []).map((x) => String(x)));
+  const id = shop.id;
+  const out = [];
+  for (let idx = 0; idx < parsedItems.length; idx += 1) {
+    const it = parsedItems[idx];
+    if (!it) continue;
+    const key = it._seq != null ? String(it._seq) : `idx:${idx}`;
+    if (set.has(key) || (id && it.shop_id === id)) {
+      out.push(idx);
+      if (out.length >= SHOP_MAX_PRODUCTS) break;
+    }
+  }
+  return out;
+}
+
+function itemsForShop(shop) {
+  return resolveShopItemIndexes(shop).map((i) => parsedItems[i]).filter(Boolean);
 }
 
 function setCatalogViewMode(mode) {
@@ -812,14 +855,30 @@ function setCatalogViewMode(mode) {
 
 function planEtsyShops() {
   if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  // Drop any stale oversized plan before rebuilding.
+  try {
+    localStorage.removeItem(LS_SHOP_PLAN);
+    localStorage.removeItem('b2b_shop_plan_v10');
+    localStorage.removeItem('b2b_shop_plan_v9');
+    localStorage.removeItem('b2b_shop_plan_v8');
+    localStorage.removeItem('b2b_shop_plan_v7');
+    localStorage.removeItem('b2b_shop_plan_v6');
+  } catch (e) {}
+  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
   const plan = rebuildShopPlan({ maxPerShop: SHOP_MAX_PRODUCTS });
+  const oversized = (plan.shops || []).filter((s) => Number(s.count || 0) > SHOP_MAX_PRODUCTS);
+  if (oversized.length) {
+    console.error('shop cap failed', oversized);
+    return toast(`分店失败：仍有 ${oversized.length} 个店超过 ${SHOP_MAX_PRODUCTS} 款`, 'err', 5000);
+  }
   currentShopId = 'all';
   setCatalogViewMode('shops');
   const paste = $cpro('pasteZone');
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
-  toast(`已按标题分析拆成 ${plan.shops.length} 个店铺（自动命名，每店最多 ${SHOP_MAX_PRODUCTS} 款）`, 'ok', 4500);
+  const maxCount = (plan.shops || []).reduce((m, s) => Math.max(m, Number(s.count || 0)), 0);
+  toast(`已拆成 ${plan.shops.length} 个店铺（每店最多 ${SHOP_MAX_PRODUCTS} 款，当前最大 ${maxCount} 款）`, 'ok', 4500);
 }
 
 function switchShop(id) {
@@ -2712,7 +2771,7 @@ function renderPages() {
 
   // Shop-plan preview: Etsy-style storefront (header + sidebar cats + listing grid).
   if (catalogViewMode === 'shops') {
-    if (!shopPlan.shops.length) rebuildShopPlan();
+    if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) rebuildShopPlan();
     const shops = currentShopId === 'all'
       ? shopPlan.shops.slice(0, 1) // overview: show first shop storefront; pick others from left rail
       : [getShopById(currentShopId)].filter(Boolean);
@@ -2723,12 +2782,14 @@ function renderPages() {
       html = `<div class="page"><div style="text-align:center;padding:50px;color:#888;">请选择左侧店铺</div></div>`;
     } else {
       if (currentShopId === 'all' && shopPlan.shops.length > 1) {
-        html += `<p class="etsy-all-hint">共 ${shopPlan.shops.length} 个店铺 · 当前预览第 1 店，点左侧切换</p>`;
+        html += `<p class="etsy-all-hint">共 ${shopPlan.shops.length} 个店铺 · 当前预览第 1 店（每店最多 ${SHOP_MAX_PRODUCTS} 款），点左侧切换</p>`;
       }
       shops.forEach((shop) => {
-        let pairs = shop.itemIndexes
-          ? shop.itemIndexes.map((idx) => ({ item: parsedItems[idx], idx })).filter((x) => x.item)
-          : itemsForShop(shop).map((item) => ({ item, idx: parsedItems.indexOf(item) }));
+        // Always resolve through the capped index helper — never dump the whole catalog.
+        let pairs = resolveShopItemIndexes(shop)
+          .slice(0, SHOP_MAX_PRODUCTS)
+          .map((idx) => ({ item: parsedItems[idx], idx }))
+          .filter((x) => x.item);
         if (search) {
           pairs = pairs.filter(({ item }) => {
             const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.supplier, item.supplier_name, item.shop, item.shop_name_en, item.shop_name]
