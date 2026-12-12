@@ -399,6 +399,13 @@ th { color: var(--muted); font-size: 0.74rem; font-weight: 700; }
   margin-top: 0.75rem;
   align-items: stretch;
 }
+.supply-pager {
+  margin: 0.55rem 0;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
 .import-actions .btn,
 .import-actions label.btn {
   white-space: normal;
