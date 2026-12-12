@@ -353,17 +353,39 @@ function normalizeCategoryLabel(raw, fallback) {
   return s.slice(0, 48);
 }
 
-/** 1688 browser-extension default export titles — not real supplier names. */
+/**
+ * Strip the 1688 purchase-assistant default export title from a label/filename.
+ * Keeps the supplier name that follows, e.g.
+ *   "1688采购助手 全店导出_广州锦程" → "广州锦程"
+ *   "1688采购助手 全店导出.xlsx" → ""
+ */
+function strip1688ExportPrefix(raw) {
+  let s = String(raw == null ? '' : raw).trim();
+  s = s
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.(xlsx?|csv|tsv|txt|json)$/i, '')
+    .replace(/\s*\(\d+\)\s*$/g, '')
+    .trim();
+  // Remove tool prefix (with optional separators) — keep the trailing supplier.
+  s = s.replace(/^1688\s*采购助手\s*全店导出/i, '');
+  s = s.replace(/^1688\s*采购助手/i, '');
+  s = s.replace(/^采购助手\s*全店导出/i, '');
+  s = s.replace(/^全店导出/i, '');
+  s = s.replace(/^alibaba\s*purchase\s*assistant(?:\s*full[\s_-]*store[\s_-]*export)?/i, '');
+  s = s.replace(/^[\s_\-—–·|./]+/, '').trim();
+  s = s.replace(/[_\s]+/g, ' ').trim();
+  return s;
+}
+
+/** True when label is empty or only the 1688 export tool title (no supplier suffix). */
 function isJunkSupplierLabel(raw) {
-  const s = String(raw == null ? '' : raw).trim();
-  if (!s) return true;
-  return /1688\s*采购助手|采购助手.*全店导出|全店导出|采购助手\s*导出|alibaba\s*purchase\s*assistant/i.test(s);
+  return !strip1688ExportPrefix(raw);
 }
 
 /** Normalize supplier / supply-chain labels used for Etsy shop grouping. */
 function normalizeSupplierName(raw) {
-  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
-  if (isJunkSupplierLabel(s)) return '未标注供应链';
+  // Always drop the 1688 export tool prefix; keep trailing supplier name.
+  const s = strip1688ExportPrefix(raw);
   // Exact placeholders only — do NOT substring-match (e.g. 未知数 / 未填写价).
   if (
     !s
@@ -378,16 +400,7 @@ function normalizeSupplierName(raw) {
 
 /** Basename of an imported spreadsheet → supplier label (one file = one supplier). */
 function supplierFromImportFileName(fileName) {
-  let base = String(fileName || '')
-    .replace(/^.*[\\/]/, '')
-    .replace(/\.(xlsx?|csv|tsv|txt|json)$/i, '')
-    .trim();
-  // Decode common download suffixes: "厂名 (1).xlsx" / "厂名(2)"
-  base = base.replace(/\s*\(\d+\)\s*$/g, '').trim();
-  base = base.replace(/[_\s]+/g, ' ').trim();
-  // Drop 1688 extension default export filenames — they are not suppliers.
-  if (isJunkSupplierLabel(base)) return '未标注供应链';
-  return normalizeSupplierName(base);
+  return normalizeSupplierName(fileName);
 }
 
 function applySupplierFromImportFile(items, fileName) {
@@ -416,49 +429,63 @@ function backfillSupplierFromSourceFile(items) {
     const it = list[i];
     if (!it || !it.source_file) continue;
     if (supplierOfItem(it) !== '未标注供应链') continue;
-    if (isJunkSupplierLabel(it.source_file)) continue;
     applySupplierFromImportFile([it], it.source_file);
     if (supplierOfItem(it) !== '未标注供应链') n += 1;
   }
   return n;
 }
 
-/** Remove 1688采购助手/全店导出 junk labels from suppliers and categories. */
+/** Strip 1688采购助手/全店导出 prefix; keep trailing supplier; fix categories. */
 function scrubJunkImportLabels(items) {
   const list = Array.isArray(items) ? items : parsedItems;
   let n = 0;
   for (let i = 0; i < list.length; i += 1) {
     const it = list[i];
     if (!it) continue;
-    if (
-      isJunkSupplierLabel(it.supplier)
-      || isJunkSupplierLabel(it.supplier_name)
-      || isJunkSupplierLabel(it.shop)
-    ) {
-      it.supplier = '未标注供应链';
-      it.supplier_name = '';
-      it.shop = '';
-      n += 1;
+    const rawSup = it.supplier || it.supplier_name || it.shop || '';
+    const hasToolPrefix = /1688\s*采购助手|全店导出|采购助手/i.test(String(rawSup));
+    const fromFile = it.source_file ? supplierFromImportFileName(it.source_file) : '未标注供应链';
+    const fromRaw = normalizeSupplierName(rawSup);
+    const next = (fromFile !== '未标注供应链' ? fromFile : fromRaw);
+    if (hasToolPrefix || isJunkSupplierLabel(rawSup) || (rawSup && normalizeSupplierName(rawSup) !== String(rawSup).trim().replace(/\s+/g, ' '))) {
+      if (next !== '未标注供应链') {
+        if (it.supplier !== next || it.shop !== next) {
+          it.supplier = next;
+          it.supplier_name = next;
+          it.shop = next;
+          n += 1;
+        }
+      } else if (rawSup && (hasToolPrefix || isJunkSupplierLabel(rawSup))) {
+        it.supplier = '未标注供应链';
+        it.supplier_name = '';
+        it.shop = '';
+        n += 1;
+      }
     }
     const cat1 = String(it.categoryL1 || '');
     const cat2 = String(it.categoryL2 || '');
-    if (
-      isJunkSupplierLabel(cat1)
-      || isJunkSupplierLabel(cat2)
-      || /1688\s*采购助手|全店导出/i.test(cat1)
-      || /1688\s*采购助手|全店导出/i.test(cat2)
-    ) {
-      const r = autoCategorize(it.title || '', '');
-      it.categoryL1 = r.l1;
-      it.categoryL2 = r.l2;
+    const catHasTool = /1688\s*采购助手|全店导出/i.test(cat1) || /1688\s*采购助手|全店导出/i.test(cat2);
+    if (catHasTool) {
+      const catFixed = normalizeSupplierName(cat1 || cat2);
+      if (catFixed !== '未标注供应链') {
+        it.categoryL1 = catFixed;
+        it.categoryL2 = catFixed;
+      } else {
+        const r = autoCategorize(it.title || '', '');
+        it.categoryL1 = r.l1;
+        it.categoryL2 = r.l2;
+      }
       n += 1;
     }
   }
   Object.keys(categoryTree || {}).forEach((k) => {
-    if (isJunkSupplierLabel(k) || /1688\s*采购助手|全店导出/i.test(k)) {
-      delete categoryTree[k];
-      n += 1;
+    if (!/1688\s*采购助手|全店导出/i.test(k)) return;
+    const fixed = normalizeSupplierName(k);
+    if (fixed !== '未标注供应链' && fixed !== k) {
+      categoryTree[fixed] = categoryTree[k];
     }
+    delete categoryTree[k];
+    n += 1;
   });
   return n;
 }
@@ -1127,7 +1154,7 @@ function renderSupplierDirectory() {
     <span class="shop-plan-name"><strong>全部供应商</strong><small>${rows.length} 家 · ${total} 款</small></span>
   </button>`;
   if (!rows.length) {
-    html += `<div class="shop-plan-hint">还没有可点的供应商。请把 Excel 文件命名为厂名/供应链名后重新「导入表格」（会忽略「1688采购助手 全店导出」这类默认文件名）。</div>`;
+    html += `<div class="shop-plan-hint">还没有可点的供应商。请用「1688采购助手 全店导出_厂名」或直接用厂名命名 Excel 后重新导入（会自动去掉前缀，保留后面的供应商名）。</div>`;
   }
   html += rows.map((r) => `<button type="button" class="shop-plan-item ${currentSupplier === r.name ? 'active' : ''}" onclick="switchSupplier(${A(r.name)})">
     <span class="shop-plan-name"><strong>${esc(r.name)}</strong><small>${r.count} 款</small></span>
@@ -4471,6 +4498,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     collectSupplierStats,
     scrubJunkImportLabels,
     isJunkSupplierLabel,
+    strip1688ExportPrefix,
     renderSupplierDirectory,
     switchSupplier,
     openSupplierDirectory,

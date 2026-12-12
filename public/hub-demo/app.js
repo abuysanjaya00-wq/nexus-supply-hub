@@ -2353,15 +2353,27 @@
     });
   }
 
+  /** Strip 1688采购助手/全店导出 prefix; keep trailing supplier name. */
+  function supplierLabelFromFileName(fileName) {
+    let s = String(fileName || "")
+      .replace(/^.*[\\/]/, "")
+      .replace(/\.(xlsx?|csv|tsv|txt)$/i, "")
+      .replace(/\s*\(\d+\)\s*$/g, "")
+      .trim();
+    s = s.replace(/^1688\s*采购助手\s*全店导出/i, "");
+    s = s.replace(/^1688\s*采购助手/i, "");
+    s = s.replace(/^采购助手\s*全店导出/i, "");
+    s = s.replace(/^全店导出/i, "");
+    s = s.replace(/^[\s_\-—–·|./]+/, "").trim();
+    s = s.replace(/[_\s]+/g, " ").trim();
+    return s;
+  }
+
   /** Prefer spreadsheet file basename as supplier (one file = one supplier). */
   function fillSupplierColumnFromFileName(matrix, fileName) {
     const PI = window.ProductImport;
     if (!PI || !Array.isArray(matrix) || matrix.length < 2) return matrix;
-    const label = String(fileName || "")
-      .replace(/^.*[\\/]/, "")
-      .replace(/\.(xlsx?|csv|tsv|txt)$/i, "")
-      .replace(/[_\-]+/g, " ")
-      .trim();
+    const label = supplierLabelFromFileName(fileName);
     if (!label) return matrix;
     const { headers, rows } = PI.headersAndRows(matrix);
     if (!rows.length) return matrix;
@@ -2505,11 +2517,7 @@
             fieldToIdx[field] = Number(ck.replace(/^c/, ""));
           });
           sourceNames.push(name);
-          const fileSupplier = String(name || "")
-            .replace(/^.*[\\/]/, "")
-            .replace(/\.(xlsx?|csv|tsv|txt)$/i, "")
-            .replace(/[_\-]+/g, " ")
-            .trim();
+          const fileSupplier = supplierLabelFromFileName(name);
           const supplierIdx = fieldKeys.indexOf("supplier_name");
           rows.forEach((cols, i) => {
             const excelRow = i + 1;
@@ -2517,7 +2525,7 @@
               const idx = fieldToIdx[fk];
               return idx == null ? "" : (cols[idx] ?? "");
             });
-            // One spreadsheet file → one supplier (classify by file name).
+            // One spreadsheet file → one supplier (strip 1688 export prefix).
             if (supplierIdx >= 0 && fileSupplier) {
               out[supplierIdx] = fileSupplier;
             }
