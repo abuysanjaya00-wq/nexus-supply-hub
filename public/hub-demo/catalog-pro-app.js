@@ -63,7 +63,7 @@ const BIN_TIERS = [
 
 const DEFAULT_PRICING_CONFIG = {
   exchangeRate: 6.69,   // 内置基准值（离线兜底）；联网时由实时汇率接口覆盖
-  miscFeeRmb: 3,
+  miscFeeRmb: 0, // 去掉杂费
   defaultWeightKg: 0.1, // 100g — catalog shipping uses this for every SKU
   forceShippingWeightKg: 0.1, // 画册运费统一按 100g 计，不读单品实际重量
   shipCountry: 'US',
@@ -73,7 +73,8 @@ const DEFAULT_PRICING_CONFIG = {
     turnoverDays: 45, freeDaysFirst50: 60, freeDaysAfter50: 7,
     slowMovingDays1: 45, slowMovingMultiplier1: 1.5,
     slowMovingDays2: 60, slowMovingMultiplier2: 2.0,
-    orderHandlingFeeRmb: 2.0, returnFeePerItemRmb: 0.1, returnFeeMinRmb: 20
+    orderHandlingFeeRmb: 0, // 去掉订单处理费
+    returnFeePerItemRmb: 0.1, returnFeeMinRmb: 20
   },
   etsy: {
     transactionPct: 6.5, paymentPct: 3, paymentFixedUsd: 0.25,
@@ -169,7 +170,7 @@ function calcStorageFee(item, wh) {
 function calcOrderHandlingFee(wh) {
   const w = Object.assign({}, DEFAULT_PRICING_CONFIG.warehouse, wh || {});
   if (!w.enabled) return 0;
-  return r2(num(w.orderHandlingFeeRmb, 2));
+  return r2(num(w.orderHandlingFeeRmb, 0));
 }
 
 function calcPricing(item, cfg) {
@@ -184,7 +185,7 @@ function calcPricing(item, cfg) {
     ? num(item && item.weightKg, c.defaultWeightKg)
     : num(forcedShipKg, num(c.defaultWeightKg, 0.1)) || 0.1;
   const rate = num(c.exchangeRate, 6.69) || 6.69;
-  const misc = num(c.miscFeeRmb, 3);
+  const misc = num(c.miscFeeRmb, 0);
   const mult = num(c.retailMultiplier, 1);
 
   const ship = calcShippingFee(weightKg, c.shipCountry, c.shipMonth);
@@ -1180,6 +1181,16 @@ function loadState() {
     APP_CFG.dropRate = 0.6;
     cfgDirty = true;
   }
+  // Migrate: remove misc fee and order handling fee from catalog costing.
+  if (num(APP_CFG.miscFeeRmb, -1) !== 0) {
+    APP_CFG.miscFeeRmb = 0;
+    cfgDirty = true;
+  }
+  if (!APP_CFG.warehouse || typeof APP_CFG.warehouse !== 'object') APP_CFG.warehouse = {};
+  if (num(APP_CFG.warehouse.orderHandlingFeeRmb, -1) !== 0) {
+    APP_CFG.warehouse.orderHandlingFeeRmb = 0;
+    cfgDirty = true;
+  }
   if (cfgDirty) {
     try { saveCfg(); } catch (e) {}
   }
@@ -1407,7 +1418,7 @@ function renderConfigPanel() {
       <div class="config-item"><label>汇率 (¥/$)</label>
         <input type="number" id="fxInput" step="0.0001" value="${num(c.exchangeRate,6.69)}" onchange="setFxManual(this.value)"></div>
       <div class="config-item"><label>杂费 (¥/件)</label>
-        <input type="number" step="0.5" value="${num(c.miscFeeRmb,3)}" onchange="APP_CFG.miscFeeRmb=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+        <input type="number" step="0.5" min="0" value="${num(c.miscFeeRmb,0)}" onchange="APP_CFG.miscFeeRmb=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
     </div>
     <div class="fx-row">
       <button class="fx-btn" id="fxBtn" onclick="fetchLiveRate(true)">🔄 获取实时汇率</button>
@@ -1457,7 +1468,7 @@ function renderConfigPanel() {
       <div class="config-item"><label>平均在仓天数</label>
         <input type="number" min="0" value="${num(w.turnoverDays,45)}" onchange="APP_CFG.warehouse.turnoverDays=parseInt(this.value)||0;saveCfg();renderPages()"></div>
       <div class="config-item"><label>订单处理费 (¥/票)</label>
-        <input type="number" step="0.5" min="0" value="${num(w.orderHandlingFeeRmb,2)}" onchange="APP_CFG.warehouse.orderHandlingFeeRmb=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+        <input type="number" step="0.5" min="0" value="${num(w.orderHandlingFeeRmb,0)}" onchange="APP_CFG.warehouse.orderHandlingFeeRmb=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
     </div>
     <div class="inline-2">
       <div class="config-item"><label>免租(前50 SKU)</label>
