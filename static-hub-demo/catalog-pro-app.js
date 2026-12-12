@@ -1855,17 +1855,55 @@ function printCatalog() {
   });
   if (!filtered.length) return toast('当前筛选下没有可打印的产品', 'warn');
 
-  const html = buildPaginatedCatalogHtml(filtered, { autoPrint: true });
-  const w = window.open('', '_blank');
-  if (!w) {
-    toast('浏览器拦截了弹窗，请允许后重试，或改用「导出画册」再打印', 'warn', 5000);
-    return;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+  const html = buildPaginatedCatalogHtml(filtered, { autoPrint: false });
   const pages = Math.ceil(filtered.length / getPrintLayout().perPage) || 1;
-  toast(`已打开打印预览（${filtered.length} 款 / ${pages} 页）`, 'ok', 3000);
+
+  // Prefer same-tab iframe print (works when popups are blocked / Simple Browser).
+  try {
+    const old = document.getElementById('catalog-print-frame');
+    if (old) old.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'catalog-print-frame';
+    iframe.setAttribute('title', 'Catalog Pro Print');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentDocument || iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    const runPrint = () => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+        toast(`打印预览（${filtered.length} 款 / ${pages} 页）`, 'ok', 3000);
+      } catch (err) {
+        console.error(err);
+        // Fallback: download printable HTML
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Catalog_Print_${new Date().toISOString().slice(0, 10)}.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        toast('已下载可打印画册，请打开后用浏览器打印/PDF', 'warn', 5000);
+      } finally {
+        setTimeout(() => { try { iframe.remove(); } catch (e) {} }, 1500);
+      }
+    };
+    setTimeout(runPrint, 350);
+    return;
+  } catch (err) {
+    console.error(err);
+  }
+
+  // Last resort: blob download
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Catalog_Print_${new Date().toISOString().slice(0, 10)}.html`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast(`已下载可打印画册（${filtered.length} 款 / ${pages} 页）`, 'ok', 4000);
 }
 
 function hardReset() {
