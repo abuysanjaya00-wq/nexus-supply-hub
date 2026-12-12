@@ -2344,6 +2344,40 @@
     });
   }
 
+  /** Prefer spreadsheet file basename as supplier (one file = one supplier). */
+  function fillSupplierColumnFromFileName(matrix, fileName) {
+    const PI = window.ProductImport;
+    if (!PI || !Array.isArray(matrix) || matrix.length < 2) return matrix;
+    const label = String(fileName || "")
+      .replace(/^.*[\\/]/, "")
+      .replace(/\.(xlsx?|csv|tsv|txt)$/i, "")
+      .replace(/[_\-]+/g, " ")
+      .trim();
+    if (!label) return matrix;
+    const { headers, rows } = PI.headersAndRows(matrix);
+    if (!rows.length) return matrix;
+    const { mapping } = PI.autoMapHeaders(headers);
+    let supplierCol = null;
+    Object.entries(mapping || {}).forEach(([ck, field]) => {
+      if (field === "supplier_name") supplierCol = Number(String(ck).replace(/^c/, ""));
+    });
+    if (supplierCol == null || !Number.isFinite(supplierCol)) {
+      headers.push("供应商名称");
+      rows.forEach((r) => {
+        if (!Array.isArray(r)) return;
+        r.push(label);
+      });
+      matrix.length = 0;
+      matrix.push(headers, ...rows);
+      return matrix;
+    }
+    rows.forEach((r) => {
+      if (!Array.isArray(r)) return;
+      r[supplierCol] = label;
+    });
+    return matrix;
+  }
+
   function applyImportMatrix(matrix, sourceLabel, imagesByExcelRow) {
     const PI = window.ProductImport;
     if (!PI) {
@@ -2435,6 +2469,7 @@
         if (files[0] && !isSpreadsheetFile(files[0])) {
           try { ui.listPaste = await files[0].text(); } catch { /* ignore */ }
         }
+        fillSupplierColumnFromFileName(matrix, name);
         return applyImportMatrix(matrix, `文件:${name}`, imagesByExcelRow);
       }
 
@@ -2461,12 +2496,22 @@
             fieldToIdx[field] = Number(ck.replace(/^c/, ""));
           });
           sourceNames.push(name);
+          const fileSupplier = String(name || "")
+            .replace(/^.*[\\/]/, "")
+            .replace(/\.(xlsx?|csv|tsv|txt)$/i, "")
+            .replace(/[_\-]+/g, " ")
+            .trim();
+          const supplierIdx = fieldKeys.indexOf("supplier_name");
           rows.forEach((cols, i) => {
             const excelRow = i + 1;
             const out = fieldKeys.map((fk) => {
               const idx = fieldToIdx[fk];
               return idx == null ? "" : (cols[idx] ?? "");
             });
+            // One spreadsheet file → one supplier (classify by file name).
+            if (supplierIdx >= 0 && fileSupplier) {
+              out[supplierIdx] = fileSupplier;
+            }
             mergedRows.push(out);
             const newExcelRow = mergedRows.length;
             if (imagesByExcelRow && imagesByExcelRow[excelRow]) {

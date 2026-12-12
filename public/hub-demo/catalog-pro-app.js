@@ -359,6 +359,33 @@ function normalizeSupplierName(raw) {
   return s.slice(0, 64);
 }
 
+/** Basename of an imported spreadsheet → supplier label (one file = one supplier). */
+function supplierFromImportFileName(fileName) {
+  const base = String(fileName || '')
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.(xlsx?|csv|tsv|txt|json)$/i, '')
+    .replace(/[_\-]+/g, ' ')
+    .trim();
+  return normalizeSupplierName(base);
+}
+
+function applySupplierFromImportFile(items, fileName) {
+  const label = supplierFromImportFileName(fileName);
+  const srcName = String(fileName || '').replace(/^.*[\\/]/, '');
+  if (!Array.isArray(items) || !items.length) return label;
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    if (!it) continue;
+    if (srcName) it.source_file = srcName;
+    if (label && label !== '未标注供应链') {
+      it.supplier = label;
+      it.supplier_name = label;
+      it.shop = label;
+    }
+  }
+  return label;
+}
+
 function supplierOfItem(it) {
   return normalizeSupplierName(
     (it && (it.supplier || it.supplier_name || it.shop || it.vendor)) || '',
@@ -2824,6 +2851,8 @@ async function parseExcelFile(file) {
     });
   }
 
+  // Classify supplier by the imported table file name (one file → one supplier).
+  applySupplierFromImportFile(items, file && file.name);
   return items;
 }
 
@@ -3905,6 +3934,8 @@ $cpro('excelInput').addEventListener('change', async function (e) {
 
   let msg = `导入 ${added} 件`;
   if (skipped) msg += `，跳过重复 ${skipped} 件`;
+  if (files.length > 1) msg += `，按 ${files.length} 个文件名分供应商`;
+  else if (files.length === 1) msg += `，供应商=${supplierFromImportFileName(files[0].name)}`;
   if (failed.length) msg += `；${failed.length} 个文件解析失败`;
   toast(msg, failed.length ? 'warn' : 'ok', 4000);
 
@@ -4173,6 +4204,8 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     shopSupplierOfItem,
     supplierOfItem,
     normalizeSupplierName,
+    supplierFromImportFileName,
+    applySupplierFromImportFile,
     supplierToShopEnglish,
     categoryToShopEnglish,
     normalizeCraftName,
