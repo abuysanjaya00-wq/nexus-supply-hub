@@ -1258,23 +1258,22 @@
 
     const PI = window.ProductImport;
     let body = "";
+    let actions = "";
     if (ui.importStep === 1) {
+      actions = `<div class="row import-actions">
+          <label class="btn">添加文件<input id="list-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" hidden /></label>
+          <button type="button" class="btn" data-act="import-queue-start" ${ui.importBusy || !pendingImportFiles.length ? "disabled" : ""}>开始合并导入（${pendingImportFiles.length}）</button>
+          <button type="button" class="btn" data-act="import-parse-paste" ${ui.importBusy ? "disabled" : ""}>解析粘贴内容</button>
+          <button type="button" class="btn ghost" data-act="import-close">收起</button>
+        </div>`;
       body = `<div class="import-drop" id="import-drop" tabindex="0">
-          <p><strong>拖拽多个表格到此处</strong>，或点下方按钮添加文件</p>
+          <p><strong>拖拽多个表格到此处</strong>，或点上方「添加文件」</p>
           <p class="muted wrap-text">支持 .xlsx .xls .csv .txt。可<strong>多次添加</strong>，或在系统对话框按住 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>/<kbd>Shift</kbd> 一次多选；选完后点「开始合并导入」。</p>
-          <div class="row import-actions">
-            <label class="btn">添加文件<input id="list-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" hidden /></label>
-            <button type="button" class="btn" data-act="import-queue-start" ${ui.importBusy || !pendingImportFiles.length ? "disabled" : ""}>开始合并导入（${pendingImportFiles.length}）</button>
-          </div>
           ${renderImportQueue()}
         </div>
         <label class="field">粘贴 Excel / CSV 文本
           <textarea id="list-paste" class="import-paste" placeholder="名称&#9;价格&#9;类目&#9;店铺&#9;工艺&#9;图片">${esc(ui.listPaste)}</textarea>
-        </label>
-        <div class="row import-actions">
-          <button type="button" class="btn" data-act="import-parse-paste" ${ui.importBusy ? "disabled" : ""}>解析粘贴内容</button>
-          <button type="button" class="btn ghost" data-act="import-close">收起</button>
-        </div>`;
+        </label>`;
     } else if (ui.importStep === 2) {
       const used = new Set(Object.values(ui.importMapping).filter((v) => v && v !== "_skip"));
       const rows = ui.importHeaders
@@ -1288,12 +1287,12 @@
           </tr>`;
         })
         .join("");
-      body = `<p class="muted wrap-text">来源：${esc(ui.importSourceLabel)} · 共 ${ui.importRows.length} 行 · 已识别字段 ${used.size} 个</p>
-        <div class="table-wrap"><table class="import-map-table"><thead><tr><th>原始列名</th><th>识别</th><th>系统字段</th></tr></thead><tbody>${rows}</tbody></table></div>
-        <div class="row import-actions">
+      actions = `<div class="row import-actions">
           <button type="button" class="btn ghost" data-act="import-step" data-step="1">上一步</button>
           <button type="button" class="btn" data-act="import-step" data-step="3">确认并映射</button>
         </div>`;
+      body = `<p class="muted wrap-text">来源：${esc(ui.importSourceLabel)} · 共 ${ui.importRows.length} 行 · 已识别字段 ${used.size} 个</p>
+        <div class="table-wrap"><table class="import-map-table"><thead><tr><th>原始列名</th><th>识别</th><th>系统字段</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     } else if (ui.importStep === 3) {
       const options = PI.TARGET_FIELDS.map((f) => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join("");
       const rows = ui.importHeaders
@@ -1311,12 +1310,12 @@
           </tr>`;
         })
         .join("");
-      body = `<p class="muted wrap-text">可人工修改映射。跳过的列不会丢弃，会写入每条产品的原始数据。</p>
-        <div class="table-wrap"><table class="import-map-table"><thead><tr><th>原始 Excel 列名</th><th>系统目标字段</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>
-        <div class="row import-actions">
+      actions = `<div class="row import-actions">
           <button type="button" class="btn ghost" data-act="import-step" data-step="2">上一步</button>
           <button type="button" class="btn" data-act="import-build-preview">生成预览</button>
-        </div>
+        </div>`;
+      body = `<p class="muted wrap-text">可人工修改映射。跳过的列不会丢弃，会写入每条产品的原始数据。</p>
+        <div class="table-wrap"><table class="import-map-table"><thead><tr><th>原始 Excel 列名</th><th>系统目标字段</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>
         <template id="import-field-options">${options}</template>`;
     } else if (ui.importStep === 4) {
       const sum = PI.summarizeDrafts(ui.importDrafts);
@@ -1366,16 +1365,16 @@
       const morePreview = ui.importDrafts.length > previewCap
         ? `<p class="muted wrap-text">列表仅展示前 ${previewCap} 条便于核对；全部 ${sum.selected} 条已选中的产品仍会在下一步写入。</p>`
         : "";
-      body = `<p class="muted wrap-text">预览 ${sum.total} 条 · 已选 ${sum.selected} · 错误 ${sum.errors} · 警告 ${sum.warns} · 有图 ${sum.withImage}。确认前不会写入产品总库。</p>
-        ${morePreview}
-        ${narrow
-          ? `<div class="supply-cards import-preview-mobile">${cards || `<p class="empty">无预览行</p>`}</div>`
-          : `<div class="table-wrap import-preview-desktop"><table><thead><tr><th>图</th><th>名称</th><th>价格</th><th>类目</th><th>供应商</th><th>1688</th><th>工艺</th><th>材质</th><th>检查</th><th>选择</th></tr></thead><tbody>${previewRows || `<tr><td colspan="10" class="empty">无预览行</td></tr>`}</tbody></table></div>`}
-        <div class="row import-actions">
+      actions = `<div class="row import-actions">
           <button type="button" class="btn ghost" data-act="import-step" data-step="3">上一步</button>
           <button type="button" class="btn ghost" data-act="import-select-all">全选可导入</button>
           <button type="button" class="btn" data-act="import-step" data-step="5" ${sum.selected ? "" : "disabled"}>下一步：确认入库</button>
         </div>`;
+      body = `<p class="muted wrap-text">预览 ${sum.total} 条 · 已选 ${sum.selected} · 错误 ${sum.errors} · 警告 ${sum.warns} · 有图 ${sum.withImage}。确认前不会写入产品总库。</p>
+        ${morePreview}
+        ${narrow
+          ? `<div class="supply-cards import-preview-mobile">${cards || `<p class="empty">无预览行</p>`}</div>`
+          : `<div class="table-wrap import-preview-desktop"><table><thead><tr><th>图</th><th>名称</th><th>价格</th><th>类目</th><th>供应商</th><th>1688</th><th>工艺</th><th>材质</th><th>检查</th><th>选择</th></tr></thead><tbody>${previewRows || `<tr><td colspan="10" class="empty">无预览行</td></tr>`}</tbody></table></div>`}`;
     } else {
       const selected = ui.importDrafts.filter((d) => d.selected);
       const largeHint = selected.length > 800
@@ -1383,6 +1382,11 @@
         : selected.length > 400
           ? `<p class="muted wrap-text">数量较多时写入可能需要几十秒，请耐心等待进度提示。</p>`
           : "";
+      actions = `<div class="row import-actions">
+          <button type="button" class="btn ghost" data-act="import-step" data-step="4" ${ui.importBusy ? "disabled" : ""}>返回预览</button>
+          <button type="button" class="btn" data-act="import-commit" ${selected.length && !ui.importBusy ? "" : "disabled"}>${ui.importBusy ? "正在写入…" : "确认写入产品总库"}</button>
+          <button type="button" class="btn ghost" data-act="import-close" ${ui.importBusy ? "disabled" : ""}>取消</button>
+        </div>`;
       body = `<div class="callout"><strong>人工确认入库</strong>
         将追加 <strong>${selected.length}</strong> 条到产品总库。重复商品链接会跳过且不新建 Product_ID。不会覆盖旧产品，不会重置本机数据。</div>
         ${largeHint}
@@ -1390,12 +1394,7 @@
           <li>来源：${esc(ui.importSourceLabel)}</li>
           <li>选中：${selected.length} / ${ui.importDrafts.length}</li>
           <li>跳过重复/错误：${ui.importDrafts.length - selected.length}</li>
-        </ul>
-        <div class="row import-actions">
-          <button type="button" class="btn ghost" data-act="import-step" data-step="4" ${ui.importBusy ? "disabled" : ""}>返回预览</button>
-          <button type="button" class="btn" data-act="import-commit" ${selected.length && !ui.importBusy ? "" : "disabled"}>${ui.importBusy ? "正在写入…" : "确认写入产品总库"}</button>
-          <button type="button" class="btn ghost" data-act="import-close" ${ui.importBusy ? "disabled" : ""}>取消</button>
-        </div>`;
+        </ul>`;
     }
 
     return `<section class="panel import-workbench">
@@ -1404,7 +1403,8 @@
         <button type="button" class="btn ghost small" data-act="import-close">收起</button>
       </div>
       ${importStepNav()}
-      ${body}
+      <div class="import-actions-bar" role="toolbar" aria-label="导入步骤操作">${actions}</div>
+      <div class="import-step-body">${body}</div>
     </section>`;
   }
 
