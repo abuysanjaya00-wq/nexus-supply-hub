@@ -1774,30 +1774,8 @@ function buildShopCatalogHtml(shopsOrId, opts) {
     font-size: ${d.headSize}; color: #64748b; flex: 0 0 auto; line-height: 1.1;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   .sheet-head strong { font-size: ${d.headStrong}; color: #111; font-weight: 700; }
-  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr));
-    grid-template-rows: repeat(${printRows}, minmax(0, 1fr)); gap: ${d.gap};
-    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
-  .card { border: 1px solid #ddd; border-radius: 3px; padding: ${d.cardPad}; background: #fff;
-    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-    break-inside: avoid; page-break-inside: avoid;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  .img-box { height: ${d.imgH}; flex: 0 0 ${d.imgH}; display: flex; align-items: center; justify-content: center;
-    padding: 1px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; }
-  .img-box.bg-white { background: #fff; }
-  .img-box.bg-gray { background: #f5f5f5; }
-  .img-box.bg-blue { background: #e3ecf5; }
-  .img-box.bg-beige { background: #fdfbf7; }
-  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
-  .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
-  .card h3 { margin: 0 0 2px; font-size: ${d.titleSize}; line-height: 1.2; height: ${d.titleH}; overflow: hidden; font-weight: 600; flex: 0 0 auto; }
-  .price-list { display: flex; flex-direction: column; gap: 0; background: #f9f9f9; padding: ${d.pricePad}; border-radius: 3px; margin-top: auto; }
-  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.25; }
-  .price-label { color: #666; }
-  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
-  .price-line.dropship strong { color: #d93025; }
-  .price-line.etsy strong { color: #1976d2; }
-  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }
+  ${printCatalogCardCss(d)}
+  .card { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   .shop-cover { background: linear-gradient(160deg, #f7f3ee 0%, #ffffff 45%, #eef3f8 100%); }
   .shop-cover-inner { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 12mm 8mm; }
   .shop-cover-brand { margin: 0 0 8mm; letter-spacing: 0.18em; text-transform: uppercase; font-size: 11px; color: #7c6a58;
@@ -4787,44 +4765,74 @@ function getPrintLayout() {
   return { printRows, printCols, perPage: printRows * printCols };
 }
 
-/** Density tokens so N rows fit on one A4 without clipping. */
+/** Density tokens so N rows fit on one A4 without clipping / large empty gaps. */
 function getPrintDensity(printRows) {
   const rows = Math.min(Math.max(printRows || 4, 1), 6);
   if (rows >= 5) {
     return {
-      sheetPad: '4mm 5mm 4mm',
-      headMargin: '0 0 2.5mm',
-      headPad: '0 0 1.5mm',
-      headSize: '10px',
-      headStrong: '11px',
-      gap: '1.6mm',
-      cardPad: '2px',
-      imgH: '20mm',
-      titleH: '18px',
-      titleSize: '8px',
-      pricePad: '2px',
-      priceSize: '7.5px',
-      priceStrong: '8.5px',
-      gridH: 'calc(297mm - 8mm - 5mm)',
+      sheetPad: '3mm 3.5mm 3mm',
+      headMargin: '0 0 1.5mm',
+      headPad: '0 0 1mm',
+      headSize: '9px',
+      headStrong: '10px',
+      gap: '1.2mm',
+      cardPad: '1.5px',
+      imgH: '0', // image flex-grows; token kept for compat
+      titleH: '15px',
+      titleSize: '7.5px',
+      pricePad: '1.5px 2px',
+      priceSize: '7px',
+      priceStrong: '8px',
+      gridH: 'calc(297mm - 6mm - 4mm)',
     };
   }
-  // Default / 4 rows: compact header + cards so 4×N fills one page
+  // Default / 4 rows: denser page — photo fills the card, title+price hug the bottom.
   return {
-    sheetPad: '5mm 6mm 5mm',
-    headMargin: '0 0 3mm',
-    headPad: '0 0 1.5mm',
-    headSize: '10px',
-    headStrong: '12px',
-    gap: '2mm',
-    cardPad: '3px',
-    imgH: '26mm',
-    titleH: '20px',
-    titleSize: '8.5px',
-    pricePad: '2.5px 3px',
-    priceSize: '7.5px',
-    priceStrong: '9px',
-    gridH: 'calc(297mm - 10mm - 6mm)',
+    sheetPad: '3.5mm 4mm 3.5mm',
+    headMargin: '0 0 2mm',
+    headPad: '0 0 1mm',
+    headSize: '9.5px',
+    headStrong: '11px',
+    gap: '1.4mm',
+    cardPad: '2px',
+    imgH: '0',
+    titleH: '16px',
+    titleSize: '8px',
+    pricePad: '2px',
+    priceSize: '7px',
+    priceStrong: '8.5px',
+    gridH: 'calc(297mm - 7mm - 5mm)',
   };
+}
+
+/** Shared print CSS for catalog cards — image grows, no empty band above prices. */
+function printCatalogCardCss(d) {
+  return `
+  .catalog-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); gap: ${d.gap};
+    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
+  .card { border: 1px solid #ddd; border-radius: 2px; padding: ${d.cardPad}; background: #fff;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden; gap: 1px;
+    break-inside: avoid; page-break-inside: avoid; }
+  .img-box { flex: 1 1 auto; min-height: 0; height: auto; display: flex; align-items: center; justify-content: center;
+    padding: 0; margin: 0; overflow: hidden; border-radius: 2px; }
+  .img-box.bg-white { background: #fff; }
+  .img-box.bg-gray { background: #f5f5f5; }
+  .img-box.bg-blue { background: #e3ecf5; }
+  .img-box.bg-beige { background: #fdfbf7; }
+  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
+  .card img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
+  .card h3 { margin: 0; font-size: ${d.titleSize}; line-height: 1.15; max-height: ${d.titleH}; height: auto;
+    overflow: hidden; font-weight: 600; flex: 0 0 auto; }
+  .price-list { display: flex; flex-direction: column; gap: 0; background: #f3f4f6; padding: ${d.pricePad};
+    border-radius: 2px; margin: 0; flex: 0 0 auto; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.2; }
+  .price-label { color: #666; }
+  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
+  .price-line.dropship strong { color: #d93025; }
+  .price-line.etsy strong { color: #1976d2; }
+  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }`;
 }
 
 function buildCatalogCardHtml(it, opts) {
@@ -4883,29 +4891,7 @@ function buildPaginatedCatalogHtml(items, opts) {
     margin: ${d.headMargin}; padding: ${d.headPad}; border-bottom: 1px solid #e5e7eb;
     font-size: ${d.headSize}; color: #64748b; flex: 0 0 auto; line-height: 1.1; }
   .sheet-head strong { font-size: ${d.headStrong}; color: #111; font-weight: 700; }
-  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr));
-    grid-template-rows: repeat(${printRows}, minmax(0, 1fr)); gap: ${d.gap};
-    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
-  .card { border: 1px solid #ddd; border-radius: 3px; padding: ${d.cardPad}; background: #fff;
-    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-    break-inside: avoid; page-break-inside: avoid; }
-  .img-box { height: ${d.imgH}; flex: 0 0 ${d.imgH}; display: flex; align-items: center; justify-content: center;
-    padding: 1px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; }
-  .img-box.bg-white { background: #fff; }
-  .img-box.bg-gray { background: #f5f5f5; }
-  .img-box.bg-blue { background: #e3ecf5; }
-  .img-box.bg-beige { background: #fdfbf7; }
-  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
-  .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
-  .card h3 { margin: 0 0 2px; font-size: ${d.titleSize}; line-height: 1.2; height: ${d.titleH}; overflow: hidden; font-weight: 600; flex: 0 0 auto; }
-  .price-list { display: flex; flex-direction: column; gap: 0; background: #f9f9f9; padding: ${d.pricePad}; border-radius: 3px; margin-top: auto; }
-  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.25; }
-  .price-label { color: #666; }
-  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
-  .price-line.dropship strong { color: #d93025; }
-  .price-line.etsy strong { color: #1976d2; }
-  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }
+  ${printCatalogCardCss(d)}
   @page { size: A4 portrait; margin: 0; }
   @media print {
     html, body { width: 210mm; height: auto; background: #fff; }
@@ -5447,6 +5433,8 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     printCatalog,
     buildPaginatedCatalogHtml,
     buildCatalogCardHtml,
+    getPrintDensity,
+    printCatalogCardCss,
     buildShopCatalogHtml,
     buildShopCoverHtml,
     exportShopCatalog,
