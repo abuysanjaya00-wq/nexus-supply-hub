@@ -1,5 +1,8 @@
 (() => {
   const KEY = "csh-static-hub-v1";
+  const IDB_NAME = "csh-hub-idb-v1";
+  const IDB_STORE = "kv";
+  const IDB_SUPPLY_KEY = "supply";
   const TARGET = 100;
 
   /**
@@ -165,12 +168,75 @@
     return changed;
   }
 
+  function idbOpen() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+    });
+  }
+
+  function idbReq(req) {
+    return new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB request failed"));
+    });
+  }
+
+  async function idbGetSupply() {
+    const db = await idbOpen();
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const store = tx.objectStore(IDB_STORE);
+      const value = await idbReq(store.get(IDB_SUPPLY_KEY));
+      return Array.isArray(value) ? value : null;
+    } finally {
+      db.close();
+    }
+  }
+
+  async function idbPutSupply(list) {
+    const db = await idbOpen();
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      const store = tx.objectStore(IDB_STORE);
+      store.put(Array.isArray(list) ? list : [], IDB_SUPPLY_KEY);
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB write failed"));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB write aborted"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function idbClearSupply() {
+    try {
+      await idbPutSupply([]);
+    } catch (err) {
+      console.warn("IndexedDB clear failed", err);
+    }
+  }
+
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (!raw) return emptyState();
       const next = { ...emptyState(), ...JSON.parse(raw) };
       if (!Array.isArray(next.importBatches)) next.importBatches = [];
+      if (!Array.isArray(next.supply)) next.supply = [];
+      // Supply may still live in legacy localStorage until hydrate migrates it to IndexedDB.
       ensureSupplyProductIds(next.supply);
       return next;
     } catch {
@@ -208,14 +274,32 @@
     return o;
   }
 
-  /** Persist hub state with progressive lightening when localStorage quota is exceeded. */
-  function save() {
-    const tryWrite = (payload) => {
-      localStorage.setItem(KEY, JSON.stringify(payload));
-      return true;
+  function metaPayload(supplyLen) {
+    return {
+      ...state,
+      // Keep localStorage small: product rows live in IndexedDB.
+      supply: [],
+      supplyStorage: "idb",
+      supplyCount: supplyLen,
+      importBatches: (state.importBatches || []).map((b) => ({
+        ...b,
+        skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 40) : [],
+      })),
+      audit: (state.audit || []).slice(0, 80),
     };
-    // Large catalogs: strip inline blobs before first stringify so write doesn't hang then fail.
+  }
+
+  function writeLocalMeta(payload) {
+    localStorage.setItem(KEY, JSON.stringify(payload));
+  }
+
+  /**
+   * Persist hub meta in localStorage and product rows in IndexedDB.
+   * Falls back to slimmed localStorage-only supply only if IndexedDB is unavailable.
+   */
+  async function save() {
     const supplyLen = (state.supply || []).length;
+    // Drop inline blobs before persist so neither IDB nor fallback LS bloats.
     const startLevel = supplyLen > 2500 ? 2 : supplyLen > 800 ? 1 : 0;
     if (startLevel > 0) {
       state.supply = state.supply.map((p) => stripHeavySupplyRow(p, startLevel));
@@ -225,34 +309,76 @@
       }));
       state.audit = (state.audit || []).slice(0, 40);
     }
+
+    const meta = metaPayload((state.supply || []).length);
     try {
-      return tryWrite(state);
+      writeLocalMeta(meta);
     } catch (err) {
-      console.warn("localStorage 写入失败，尝试压缩后重试", err);
-      for (let level = Math.max(1, startLevel + 1); level <= 3; level += 1) {
+      console.warn("localStorage meta 写入失败，尝试压缩后重试", err);
+      state.importBatches = (state.importBatches || []).slice(0, 20).map((b) => ({
+        ...b,
+        skipped_detail: [],
+      }));
+      state.audit = (state.audit || []).slice(0, 20);
+      writeLocalMeta(metaPayload((state.supply || []).length));
+    }
+
+    try {
+      await idbPutSupply(state.supply || []);
+      return true;
+    } catch (idbErr) {
+      console.warn("IndexedDB 写入失败，回退 localStorage 精简存储", idbErr);
+      for (let level = Math.max(1, startLevel); level <= 3; level += 1) {
         try {
           const supply = (state.supply || []).map((p) => stripHeavySupplyRow(p, level));
-          const importBatches = (state.importBatches || []).map((b) => ({
-            ...b,
-            skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 40) : [],
-          }));
           const payload = {
-            ...state,
+            ...metaPayload(supply.length),
             supply,
-            importBatches,
-            audit: (state.audit || []).slice(0, 40),
+            supplyStorage: "local",
           };
-          tryWrite(payload);
+          writeLocalMeta(payload);
           state.supply = supply;
-          state.importBatches = importBatches;
-          state.audit = payload.audit;
-          ui.toast = `存储空间紧张，已自动精简图片/原始字段后保存（级别 ${level}）`;
+          ui.toast = `IndexedDB 不可用，已精简后写入本机（级别 ${level}）`;
           return true;
         } catch (err2) {
           console.warn(`压缩级别 ${level} 仍失败`, err2);
         }
       }
-      throw err;
+      throw idbErr;
+    }
+  }
+
+  /** Boot: migrate legacy localStorage supply → IndexedDB, then hydrate memory. */
+  async function hydrateSupplyStorage() {
+    let fromIdb = null;
+    try {
+      fromIdb = await idbGetSupply();
+    } catch (err) {
+      console.warn("IndexedDB hydrate failed; keeping localStorage supply if any", err);
+    }
+
+    if (fromIdb && fromIdb.length) {
+      state.supply = fromIdb;
+    } else if ((state.supply || []).length) {
+      try {
+        await idbPutSupply(state.supply);
+        fromIdb = state.supply;
+      } catch (err) {
+        console.warn("localStorage → IndexedDB migrate failed", err);
+      }
+    } else {
+      state.supply = [];
+    }
+
+    ensureSupplyProductIds(state.supply);
+
+    // Once rows live in IndexedDB, strip them from the localStorage meta blob.
+    if (fromIdb && fromIdb.length) {
+      try {
+        writeLocalMeta(metaPayload((state.supply || []).length));
+      } catch (err) {
+        console.warn("meta rewrite after migrate failed", err);
+      }
     }
   }
 
@@ -478,9 +604,10 @@
     };
   }
 
-  function clearTest() {
+  async function clearTest() {
     state = emptyState();
-    save();
+    await idbClearSupply();
+    await save();
     toast("已清除本机数据");
   }
 
@@ -1252,7 +1379,7 @@
     } else {
       const selected = ui.importDrafts.filter((d) => d.selected);
       const largeHint = selected.length > 800
-        ? `<p class="muted wrap-text">本次 ${selected.length} 条属于大批量：写入时会自动精简超大字段，并跳过自动同步 Catalog Pro（入库后可手动同步）。写入过程中请勿关闭页面。</p>`
+        ? `<p class="muted wrap-text">本次 ${selected.length} 条属于大批量：产品写入 IndexedDB 本机库（突破 localStorage 约 5MB 限制），并自动精简超大字段；跳过自动同步 Catalog Pro（入库后可手动同步）。写入过程中请勿关闭页面。</p>`
         : selected.length > 400
           ? `<p class="muted wrap-text">数量较多时写入可能需要几十秒，请耐心等待进度提示。</p>`
           : "";
@@ -1382,7 +1509,7 @@
           <button type="button" class="btn ghost small mobile-only" data-act="toggle-filters">${ui.filtersOpen ? "收起筛选" : "展开筛选"}</button>
         </div>
       </div>
-      <p class="muted wrap-text">入库确认后会自动写入 Catalog Pro 画册；也可点「同步到 Catalog Pro」把当前总库产品补进画册（按 Product_ID / 1688 链接去重，不覆盖已有画册商品）。列表分页显示，避免大批量卡死页面。</p>
+      <p class="muted wrap-text">产品总库存 IndexedDB（可容纳数千至上万条）；小批量入库会自动写入 Catalog Pro，大批量请点「同步到 Catalog Pro」手动补进画册（按 Product_ID / 1688 链接去重）。列表分页显示，避免卡死页面。</p>
       <div class="supply-filters ${ui.filtersOpen ? "is-open" : ""}" id="supply-filters">
         <label class="field">搜索<input id="product-q" value="${esc(ui.productQ)}" /></label>
         <label class="field">三级类目<select id="product-l3">${opt([...l3s, "未归类"].filter((v, i, a) => a.indexOf(v) === i), ui.productL3)}</select></label>
@@ -2522,7 +2649,7 @@
         }
         added[addedCount++] = row;
 
-        if (i > 0 && i % 1500 === 0) {
+        if (i > 0 && i % 400 === 0) {
           ui.toast = `正在整理产品（${i} / ${selected.length}）…`;
           const toastEl = document.getElementById("toast");
           if (toastEl) {
@@ -2559,7 +2686,7 @@
         }
       }
       await new Promise((r) => setTimeout(r, 0));
-      save();
+      await save();
 
       let catalogMsg = "";
       if (
@@ -2572,7 +2699,7 @@
           const sync = window.CatalogPro.importFromHubSupply(added, { silent: true });
           catalogMsg = `；Catalog Pro 新增 ${sync.added}${sync.skipped ? `、跳过 ${sync.skipped}` : ""}`;
           audit("同步 Catalog Pro", `新增 ${sync.added} · 跳过 ${sync.skipped}`);
-          save();
+          await save();
         } catch (syncErr) {
           console.error(syncErr);
           catalogMsg = "；Catalog Pro 同步失败（总库已保存）";
@@ -2594,10 +2721,10 @@
       console.error(err);
       state.supply = before;
       ui.importBusy = false;
-      const quota = /quota|exceeded|存储/i.test(String(err?.name || "") + String(err?.message || ""));
+      const quota = /quota|exceeded|存储|IndexedDB/i.test(String(err?.name || "") + String(err?.message || ""));
       toast(
         quota
-          ? "入库失败：浏览器本地存储空间不足。请减少单次导入数量，或先清除本机数据后再试。"
+          ? "入库失败：本机存储写入失败。请减少单次导入数量，或先清除本机数据后再试。"
           : `入库失败：${err?.message || "未知错误"}（未写入半截数据）`,
       );
       render();
@@ -2897,5 +3024,12 @@
     render();
   });
   if (!location.hash) location.hash = "#/";
-  render();
+  (async () => {
+    try {
+      await hydrateSupplyStorage();
+    } catch (err) {
+      console.warn("supply hydrate failed", err);
+    }
+    render();
+  })();
 })();
