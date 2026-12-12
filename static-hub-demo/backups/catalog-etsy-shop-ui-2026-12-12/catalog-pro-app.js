@@ -263,6 +263,7 @@ let currentShopId = 'all';
 let shopPlan = { version: 4, maxPerShop: 200, builtAt: '', shops: [] };
 /** v9: shops grouped by title-analyzed product theme (Etsy niche). */
 const LS_SHOP_PLAN = 'b2b_shop_plan_v9';
+/** Hard cap: every Etsy shop holds at most 200 listings. */
 const SHOP_MAX_PRODUCTS = 200;
 
 /* ---------- Toast ---------- */
@@ -488,7 +489,8 @@ function shopSlug(label, part) {
  * Same product niche → same shop; different niches do not mix.
  */
 function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
-  const max = Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS);
+  // Always hard-cap at 200 — never allow a larger shop.
+  const max = Math.min(SHOP_MAX_PRODUCTS, Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS));
   const groups = new Map();
   (items || []).forEach((it, idx) => {
     const theme = shopThemeOfItem(it);
@@ -580,8 +582,17 @@ function loadShopPlan() {
     const raw = localStorage.getItem(LS_SHOP_PLAN);
     if (!raw) return;
     const next = JSON.parse(raw);
-    if (next && Array.isArray(next.shops)) shopPlan = Object.assign({ version: 1, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next);
+    if (next && Array.isArray(next.shops)) {
+      shopPlan = Object.assign({ version: 4, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next, { maxPerShop: SHOP_MAX_PRODUCTS });
+    }
   } catch (e) {}
+}
+
+function shopPlanExceedsCap(plan) {
+  const max = SHOP_MAX_PRODUCTS;
+  const shops = (plan && plan.shops) || [];
+  if (Number(plan && plan.maxPerShop) !== max) return true;
+  return shops.some((s) => Number(s.count || 0) > max || (Array.isArray(s.itemIndexes) && s.itemIndexes.length > max) || (Array.isArray(s.itemSeqs) && s.itemSeqs.length > max));
 }
 
 function rebuildShopPlan(opts) {
@@ -596,7 +607,7 @@ function rebuildShopPlan(opts) {
     it.shop_theme_zh = theme.zh;
     it.shop_theme_en = theme.en;
   });
-  const max = Number(opts.maxPerShop) || SHOP_MAX_PRODUCTS;
+  const max = SHOP_MAX_PRODUCTS; // fixed 200 / shop
   const shops = groupItemsIntoShopsByTitleTheme(parsedItems, max);
   // Persist shop assignment onto items for export stability.
   parsedItems.forEach((it) => {
@@ -724,7 +735,7 @@ function setCatalogViewMode(mode) {
   if (shopList) shopList.style.display = catalogViewMode === 'shops' ? '' : 'none';
   if (editBtn) editBtn.style.display = catalogViewMode === 'shops' ? 'none' : '';
   if (catalogViewMode === 'shops') {
-    if (!shopPlan.shops.length) rebuildShopPlan();
+    if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) rebuildShopPlan();
     renderShopPlanList();
   } else {
     renderCategories();
@@ -742,7 +753,7 @@ function planEtsyShops() {
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
-  toast(`已按标题分析拆成 ${plan.shops.length} 个 Etsy 店铺（同品类同店，每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
+  toast(`已按标题分析拆成 ${plan.shops.length} 个 Etsy 店铺（同品类同店，每店硬限 ${SHOP_MAX_PRODUCTS} 款）`, 'ok', 4500);
 }
 
 function switchShop(id) {
@@ -771,7 +782,7 @@ function renderShopPlanList() {
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
   </button>`).join('');
-  html += `<div class="shop-plan-hint">规则：根据商品标题识别品类（如项链、圣诞装饰、钥匙扣）后分店；同品类同店、不同品类不混；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆分。店内再按供应链/类目相邻排列。导出 PDF 时每店先封面再产品页。</div>
+  html += `<div class="shop-plan-hint">规则：根据商品标题识别品类后分店；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆成 Shop 01 / 02… 店内再按供应链相邻排列。</div>
   <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按标题分析规划</button>`;
   host.innerHTML = html;
 }
