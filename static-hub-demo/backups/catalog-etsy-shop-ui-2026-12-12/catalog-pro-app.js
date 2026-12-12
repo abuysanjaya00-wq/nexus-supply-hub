@@ -968,6 +968,7 @@ function planEtsyShops() {
   // Drop any stale oversized plan before rebuilding.
   try {
     localStorage.removeItem(LS_SHOP_PLAN);
+    localStorage.removeItem('b2b_shop_plan_v11');
     localStorage.removeItem('b2b_shop_plan_v10');
     localStorage.removeItem('b2b_shop_plan_v9');
     localStorage.removeItem('b2b_shop_plan_v8');
