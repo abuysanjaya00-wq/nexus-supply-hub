@@ -23,7 +23,10 @@
     },
     {
       label: "Catalog Pro",
-      items: [["#/hub/partner-catalog/pro", "Catalog Pro 画册"]],
+      items: [
+        ["#/hub/partner-catalog/pro", "Catalog Pro 画册"],
+        ["#/hub/partner-catalog/pro?view=suppliers", "供应商目录"],
+      ],
     },
   ];
 
@@ -74,6 +77,7 @@
     route: "#/",
     toast: "",
     menuOpen: false,
+    sidebarCollapsed: false,
     productQ: "",
     productL3: "all",
     productCraft: "all",
@@ -919,7 +923,7 @@
       "#/hub/quotes": ["报价管理", "记录报价供核价与客户沟通。第二阶段关联 Partner_ID。"],
       "#/hub/costs": ["成本利润", "按进价、运费、费用和售价估算毛利。"],
       "#/hub/partner-catalog": ["产品目录管理", "按类目筛选已批准产品，并可打印分享稿。（侧栏已隐藏，路由保留）"],
-      "#/hub/partner-catalog/pro": ["Catalog Pro 画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。"],
+      "#/hub/partner-catalog/pro": ["Catalog Pro 画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。点「供应商目录」按供应链浏览产品。"],
       "#/hub/albums": ["产品图册", "已上架产品的图册卡片。（侧栏已隐藏，路由保留）"],
       "#/seller": ["卖家预览", "合作卖家看到的目录预览。不含内部采购链接；不另建产品库。"],
       "#/hub/ads/facebook": ["Facebook 广告素材", "用已上架产品生成吸引 Etsy 卖家的素材草稿。不自动发布。"],
@@ -963,19 +967,48 @@
       }
       const items = group.items
         .map(([href, label]) => {
-          const active = ui.route === href ? "is-active" : "";
-          return `<a class="${active}" href="${href}">${esc(label)}</a>`;
+          const path = String(href).split("?")[0];
+          const wantSuppliers = /[?&]view=suppliers\b/i.test(href);
+          const hasSuppliers = /[?&]view=suppliers\b/i.test(location.hash || "");
+          // Catalog Pro 画册 vs 供应商目录 share the same route path.
+          const on = path === "#/hub/partner-catalog/pro"
+            ? (ui.route === path && wantSuppliers === hasSuppliers)
+            : (ui.route === path || ui.route === href);
+          return `<a class="${on ? "is-active" : ""}" href="${href}">${esc(label)}</a>`;
         })
         .join("");
       return `<p class="nav-label">${esc(group.label)}</p>${items}`;
     }).join("");
   }
 
+  function persistSidebarCollapsed() {
+    try {
+      localStorage.setItem("csh-hub-sidebar-collapsed", ui.sidebarCollapsed ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function loadSidebarCollapsed() {
+    try {
+      ui.sidebarCollapsed = localStorage.getItem("csh-hub-sidebar-collapsed") === "1";
+    } catch {
+      ui.sidebarCollapsed = false;
+    }
+  }
+
   function shell(title, lede, body) {
+    const collapsed = !!ui.sidebarCollapsed;
     return `
-      <div class="app">
-        <aside class="sidebar ${ui.menuOpen ? "is-open" : ""}">
-          <p class="brand-kicker">JURESO</p>
+      <div class="app ${collapsed ? "sidebar-collapsed" : ""}">
+        <aside class="sidebar ${ui.menuOpen ? "is-open" : ""} ${collapsed ? "is-collapsed" : ""}" aria-label="主导航">
+          <div class="sidebar-top-row">
+            <p class="brand-kicker">JURESO</p>
+            <button type="button" class="btn ghost sidebar-collapse-btn no-print" data-act="sidebar-collapse"
+              title="${collapsed ? "展开导航" : "收起导航"}" aria-expanded="${collapsed ? "false" : "true"}">
+              ${collapsed ? "»" : "« 收起"}
+            </button>
+          </div>
           <h1 class="brand">JURESO</h1>
           <p class="brand-note">选品 · 产品总库 · Catalog Pro<br />本机存储 · 不自动外发</p>
           <nav class="nav" aria-label="JURESO 导航">${navHtml()}</nav>
@@ -991,6 +1024,8 @@
           <header class="top">
             <div>
               <button type="button" class="btn ghost menu-btn no-print" data-act="menu">菜单</button>
+              <button type="button" class="btn ghost sidebar-expand-btn no-print" data-act="sidebar-collapse"
+                ${collapsed ? "" : "hidden"} title="展开左侧导航">☰ 展开导航</button>
               <p class="eyebrow">选品中心 → 产品总库 → Catalog Pro 画册</p>
               <h2>${esc(title)}</h2>
               <p class="lede">${esc(lede)}</p>
@@ -2344,6 +2379,52 @@
     });
   }
 
+  /** Strip 1688采购助手/全店导出 prefix; keep trailing supplier name. */
+  function supplierLabelFromFileName(fileName) {
+    let s = String(fileName || "")
+      .replace(/^.*[\\/]/, "")
+      .replace(/\.(xlsx?|csv|tsv|txt)$/i, "")
+      .replace(/\s*\(\d+\)\s*$/g, "")
+      .trim();
+    s = s.replace(/^1688\s*采购助手\s*全店导出/i, "");
+    s = s.replace(/^1688\s*采购助手/i, "");
+    s = s.replace(/^采购助手\s*全店导出/i, "");
+    s = s.replace(/^全店导出/i, "");
+    s = s.replace(/^[\s_\-—–·|./]+/, "").trim();
+    s = s.replace(/[_\s]+/g, " ").trim();
+    return s;
+  }
+
+  /** Prefer spreadsheet file basename as supplier (one file = one supplier). */
+  function fillSupplierColumnFromFileName(matrix, fileName) {
+    const PI = window.ProductImport;
+    if (!PI || !Array.isArray(matrix) || matrix.length < 2) return matrix;
+    const label = supplierLabelFromFileName(fileName);
+    if (!label) return matrix;
+    const { headers, rows } = PI.headersAndRows(matrix);
+    if (!rows.length) return matrix;
+    const { mapping } = PI.autoMapHeaders(headers);
+    let supplierCol = null;
+    Object.entries(mapping || {}).forEach(([ck, field]) => {
+      if (field === "supplier_name") supplierCol = Number(String(ck).replace(/^c/, ""));
+    });
+    if (supplierCol == null || !Number.isFinite(supplierCol)) {
+      headers.push("供应商名称");
+      rows.forEach((r) => {
+        if (!Array.isArray(r)) return;
+        r.push(label);
+      });
+      matrix.length = 0;
+      matrix.push(headers, ...rows);
+      return matrix;
+    }
+    rows.forEach((r) => {
+      if (!Array.isArray(r)) return;
+      r[supplierCol] = label;
+    });
+    return matrix;
+  }
+
   function applyImportMatrix(matrix, sourceLabel, imagesByExcelRow) {
     const PI = window.ProductImport;
     if (!PI) {
@@ -2435,6 +2516,7 @@
         if (files[0] && !isSpreadsheetFile(files[0])) {
           try { ui.listPaste = await files[0].text(); } catch { /* ignore */ }
         }
+        fillSupplierColumnFromFileName(matrix, name);
         return applyImportMatrix(matrix, `文件:${name}`, imagesByExcelRow);
       }
 
@@ -2461,12 +2543,18 @@
             fieldToIdx[field] = Number(ck.replace(/^c/, ""));
           });
           sourceNames.push(name);
+          const fileSupplier = supplierLabelFromFileName(name);
+          const supplierIdx = fieldKeys.indexOf("supplier_name");
           rows.forEach((cols, i) => {
             const excelRow = i + 1;
             const out = fieldKeys.map((fk) => {
               const idx = fieldToIdx[fk];
               return idx == null ? "" : (cols[idx] ?? "");
             });
+            // One spreadsheet file → one supplier (strip 1688 export prefix).
+            if (supplierIdx >= 0 && fileSupplier) {
+              out[supplierIdx] = fileSupplier;
+            }
             mergedRows.push(out);
             const newExcelRow = mergedRows.length;
             if (imagesByExcelRow && imagesByExcelRow[excelRow]) {
@@ -2750,6 +2838,12 @@
       ui.menuOpen = !ui.menuOpen;
       return render();
     }
+    if (act === "sidebar-collapse") {
+      ui.sidebarCollapsed = !ui.sidebarCollapsed;
+      if (!ui.sidebarCollapsed) ui.menuOpen = false;
+      persistSidebarCollapsed();
+      return render();
+    }
     if (act === "etsy-toggle") {
       const nid = Number(id);
       ui.etsyExpanded[nid] = !ui.etsyExpanded[nid];
@@ -3018,6 +3112,8 @@
     save();
     toast("已保存");
   }
+
+  loadSidebarCollapsed();
 
   window.addEventListener("hashchange", () => {
     ui.menuOpen = false;
