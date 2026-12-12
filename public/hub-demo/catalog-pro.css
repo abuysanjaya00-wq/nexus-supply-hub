@@ -189,6 +189,8 @@
   #catalog-pro-root .card-craft { font-size: 11px; color: #0f766e; margin: -2px 0 6px; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
   #catalog-pro-root .logo-flag { color: #b45309; font-weight: 700; }
+  #catalog-pro-root .logo-flag.zh { color: #b91c1c; }
+  #catalog-pro-root .logo-scan-row.zh-text .logo-scan-badge { background: #fee2e2; color: #b91c1c; }
 
   /* ================= 水印/Logo 扫描面板 ================= */
   #catalog-pro-root .logo-scan-panel {
