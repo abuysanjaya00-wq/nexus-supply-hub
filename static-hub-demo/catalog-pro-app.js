@@ -1294,6 +1294,86 @@ function switchSupplier(name) {
   try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
 }
 
+/** Write the same weightKg onto every SKU of one supplier (or unlabeled). */
+function bulkSetSupplierWeight(supplierKey, weightKg, opts) {
+  opts = opts || {};
+  const kg = num(weightKg, 0);
+  if (!(kg > 0)) return toast('请输入大于 0 的重量（kg）', 'warn');
+  const key = supplierKey == null || supplierKey === '' ? currentSupplier : supplierKey;
+  if (!key || key === 'all') {
+    return toast('请先在供应商目录中选择一家供应链', 'warn');
+  }
+  const matches = [];
+  parsedItems.forEach((it) => {
+    if (!it) return;
+    const s = supplierOfItem(it);
+    if (key === '__unlabeled__') {
+      if (s && s !== '未标注供应链' && !isJunkSupplierLabel(s)) return;
+    } else if (s !== key) {
+      return;
+    }
+    matches.push(it);
+  });
+  if (!matches.length) return toast('该供应商下没有商品', 'warn');
+
+  pushUndo(`统一重量 ${kg}kg`);
+  matches.forEach((it) => {
+    it.weightKg = kg;
+    if (!(Array.isArray(it.dimsCm) && it.dimsCm.length === 3)) {
+      it.volumeCm3 = Math.max(50, kg * 1000 / 0.3);
+    } else {
+      const d = it.dimsCm;
+      it.volumeCm3 = num(d[0]) * num(d[1]) * num(d[2]);
+    }
+  });
+
+  // Keep shipping channel defaults aligned when applying a bulk weight.
+  try {
+    ensureShippingChannels(APP_CFG);
+    if (key !== '__unlabeled__') {
+      if (!APP_CFG.shippingChannels[key]) {
+        const base = cloneShipChannel(APP_CFG.shippingChannels._default);
+        base.label = shortSupplierLabel(key) || key;
+        APP_CFG.shippingChannels[key] = base;
+      }
+      const ch = APP_CFG.shippingChannels[key];
+      ch.defaultWeightKg = kg;
+      if (opts.alsoFixed) {
+        ch.weightMode = 'fixed';
+        ch.forceWeightKg = kg;
+      } else if (ch.weightMode !== 'fixed') {
+        ch.weightMode = 'item';
+      }
+      ensureShippingChannels(APP_CFG);
+      saveCfg();
+    }
+  } catch (e) { /* ignore */ }
+
+  saveItems(true);
+  renderPages();
+  try { renderConfigPanel(); } catch (e) {}
+  toast(`已将「${key === '__unlabeled__' ? '未标注供应商' : shortSupplierLabel(key)}」${matches.length} 款统一设为 ${kg} kg`, 'ok', 4200);
+  return matches.length;
+}
+
+function applySupplierBulkWeightFromInput(inputId, alsoFixed) {
+  const el = $cpro(inputId) || document.getElementById(inputId);
+  const kg = el ? parseFloat(el.value) : NaN;
+  return bulkSetSupplierWeight(currentSupplier, kg, { alsoFixed: !!alsoFixed });
+}
+
+function applyCfgChannelBulkWeight() {
+  const el = document.getElementById('cfgBulkWeightKg');
+  const kg = el ? parseFloat(el.value) : NaN;
+  return bulkSetSupplierWeight(uiShipChannelKey, kg, { alsoFixed: false });
+}
+
+function applyNamedSupplierBulkWeight(supplierKey, inputId, alsoFixed) {
+  const el = document.getElementById(inputId);
+  const kg = el ? parseFloat(el.value) : NaN;
+  return bulkSetSupplierWeight(supplierKey, kg, { alsoFixed: !!alsoFixed });
+}
+
 function renderSupplierDirectory() {
   const host = $cpro('supplierPlanList');
   const totalEl = $cpro('totalCount');
@@ -2741,6 +2821,14 @@ function renderConfigPanel() {
         <input type="number" min="0.01" step="0.01" value="${num(ch.defaultWeightKg,0.1)}"
           onchange="setShipChannelDefaultKg(this.value)"></div>
     </div>
+    ${uiShipChannelKey !== '_default' ? `
+    <div class="config-item"><label>批量写入商品重量</label>
+      <div class="ship-tier-actions">
+        <input id="cfgBulkWeightKg" type="number" min="0.01" step="0.01" value="${num(ch.weightMode==='item'?ch.defaultWeightKg:ch.forceWeightKg,0.1)}" style="width:6.5rem">
+        <button type="button" class="fx-btn" onclick="applyCfgChannelBulkWeight()">写入该供应商全部商品</button>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:4px;">一键改写该供应链下所有 SKU 的重量字段，报价会按新重量重算。</div>
+    </div>` : ''}
     <div class="config-item"><label>运费档位公式（可编辑）</label>
       <textarea class="ship-tier-editor" rows="7" spellcheck="false"
         placeholder="每行：上限kg,单价¥/kg,操作费¥">${esc(tiersText)}</textarea>
@@ -3656,6 +3744,47 @@ function renderPages() {
       ? '全部供应商'
       : (currentSupplier === '__unlabeled__' ? '未标注供应商' : currentSupplier);
     html += `<p class="etsy-all-hint">供应商目录 · ${esc(head)} · ${filtered.length} 款</p>`;
+    if (currentSupplier === 'all') {
+      const { rows, unlabeled } = collectSupplierStats();
+      const defaultKg = num(APP_CFG.defaultWeightKg, 0.1) || 0.1;
+      let rowsHtml = rows.map((r, i) => {
+        const id = `bulkW_${i}`;
+        const sample = parsedItems.find((it) => supplierOfItem(it) === r.name);
+        const w = sample && num(sample.weightKg, 0) > 0 ? num(sample.weightKg) : defaultKg;
+        return `<div class="supplier-bulk-weight-line">
+          <span class="supplier-bulk-weight-name" title="${esc(r.name)}">${esc(shortSupplierLabel(r.name))}<small>${r.count} 款</small></span>
+          <input id="${id}" type="number" min="0.01" step="0.01" value="${w}">
+          <button type="button" class="fx-btn" onclick="applyNamedSupplierBulkWeight(${A(r.name)}, '${id}', false)">统一重量</button>
+        </div>`;
+      }).join('');
+      if (unlabeled > 0) {
+        rowsHtml += `<div class="supplier-bulk-weight-line">
+          <span class="supplier-bulk-weight-name">未标注供应商<small>${unlabeled} 款</small></span>
+          <input id="bulkW_unlabeled" type="number" min="0.01" step="0.01" value="${defaultKg}">
+          <button type="button" class="fx-btn" onclick="applyNamedSupplierBulkWeight('__unlabeled__', 'bulkW_unlabeled', false)">统一重量</button>
+        </div>`;
+      }
+      html += `<div class="supplier-bulk-weight">
+        <div class="supplier-bulk-weight-title">按供应商统一修改全部商品重量</div>
+        <div class="supplier-bulk-weight-list">${rowsHtml || '<p class="supplier-bulk-weight-hint">暂无供应商</p>'}</div>
+        <p class="supplier-bulk-weight-hint">每家供应链单独填重量后点「统一重量」，会改写该供应商下全部 SKU。</p>
+      </div>`;
+    } else if (currentSupplier) {
+      const sampleW = filtered[0] && num(filtered[0].item.weightKg, 0) > 0
+        ? num(filtered[0].item.weightKg)
+        : 0.1;
+      html += `<div class="supplier-bulk-weight">
+        <div class="supplier-bulk-weight-title">统一修改本供应链全部商品重量</div>
+        <div class="supplier-bulk-weight-row">
+          <label>重量 kg
+            <input id="bulkSupplierWeightInput" type="number" min="0.01" step="0.01" value="${sampleW}">
+          </label>
+          <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', false)">应用到 ${filtered.length} 款</button>
+          <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', true)">应用并设为通道固定计重</button>
+        </div>
+        <p class="supplier-bulk-weight-hint">会写入每款商品的重量字段；可选同时把该供应商物流通道改为「固定计重」。</p>
+      </div>`;
+    }
     if (!filtered.length) {
       html += `<div class="page"><div style="text-align:center;padding:50px;color:#888;">该供应链下没有商品</div></div>`;
     } else {
@@ -4918,6 +5047,10 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     supplierLabelShort,
     toggleSupplierDirectoryRail,
     shortSupplierLabel,
+    bulkSetSupplierWeight,
+    applySupplierBulkWeightFromInput,
+    applyCfgChannelBulkWeight,
+    applyNamedSupplierBulkWeight,
     saveSupplier,
     saveCraft,
     supplierLabel,
