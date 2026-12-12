@@ -77,6 +77,7 @@
     route: "#/",
     toast: "",
     menuOpen: false,
+    sidebarCollapsed: false,
     productQ: "",
     productL3: "all",
     productCraft: "all",
@@ -980,11 +981,34 @@
     }).join("");
   }
 
+  function persistSidebarCollapsed() {
+    try {
+      localStorage.setItem("csh-hub-sidebar-collapsed", ui.sidebarCollapsed ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function loadSidebarCollapsed() {
+    try {
+      ui.sidebarCollapsed = localStorage.getItem("csh-hub-sidebar-collapsed") === "1";
+    } catch {
+      ui.sidebarCollapsed = false;
+    }
+  }
+
   function shell(title, lede, body) {
+    const collapsed = !!ui.sidebarCollapsed;
     return `
-      <div class="app">
-        <aside class="sidebar ${ui.menuOpen ? "is-open" : ""}">
-          <p class="brand-kicker">JURESO</p>
+      <div class="app ${collapsed ? "sidebar-collapsed" : ""}">
+        <aside class="sidebar ${ui.menuOpen ? "is-open" : ""} ${collapsed ? "is-collapsed" : ""}" aria-label="主导航">
+          <div class="sidebar-top-row">
+            <p class="brand-kicker">JURESO</p>
+            <button type="button" class="btn ghost sidebar-collapse-btn no-print" data-act="sidebar-collapse"
+              title="${collapsed ? "展开导航" : "收起导航"}" aria-expanded="${collapsed ? "false" : "true"}">
+              ${collapsed ? "»" : "« 收起"}
+            </button>
+          </div>
           <h1 class="brand">JURESO</h1>
           <p class="brand-note">选品 · 产品总库 · Catalog Pro<br />本机存储 · 不自动外发</p>
           <nav class="nav" aria-label="JURESO 导航">${navHtml()}</nav>
@@ -1000,6 +1024,8 @@
           <header class="top">
             <div>
               <button type="button" class="btn ghost menu-btn no-print" data-act="menu">菜单</button>
+              <button type="button" class="btn ghost sidebar-expand-btn no-print" data-act="sidebar-collapse"
+                ${collapsed ? "" : "hidden"} title="展开左侧导航">☰ 展开导航</button>
               <p class="eyebrow">选品中心 → 产品总库 → Catalog Pro 画册</p>
               <h2>${esc(title)}</h2>
               <p class="lede">${esc(lede)}</p>
@@ -2812,6 +2838,12 @@
       ui.menuOpen = !ui.menuOpen;
       return render();
     }
+    if (act === "sidebar-collapse") {
+      ui.sidebarCollapsed = !ui.sidebarCollapsed;
+      if (!ui.sidebarCollapsed) ui.menuOpen = false;
+      persistSidebarCollapsed();
+      return render();
+    }
     if (act === "etsy-toggle") {
       const nid = Number(id);
       ui.etsyExpanded[nid] = !ui.etsyExpanded[nid];
@@ -3080,6 +3112,8 @@
     save();
     toast("已保存");
   }
+
+  loadSidebarCollapsed();
 
   window.addEventListener("hashchange", () => {
     ui.menuOpen = false;
