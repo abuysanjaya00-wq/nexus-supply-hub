@@ -152,8 +152,25 @@
     cursor: pointer; color: #334155; }
   #catalog-pro-root .shop-plan-item:hover { border-color: #99f6e4; background: #f0fdfa; }
   #catalog-pro-root .shop-plan-item.active { border-color: #0f766e; background: #ccfbf1; box-shadow: inset 3px 0 0 #0f766e; }
-  #catalog-pro-root .shop-plan-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  #catalog-pro-root .shop-plan-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   #catalog-pro-root .shop-plan-item-main strong { font-size: 12.5px; color: #0f172a; }
+  #catalog-pro-root .shop-name-input {
+    width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent;
+    font-size: 12.5px; font-weight: 700; color: #0f172a; padding: 2px 4px; min-width: 0;
+  }
+  #catalog-pro-root .shop-name-input:hover,
+  #catalog-pro-root .shop-name-input:focus {
+    border-color: #99f6e4; background: #fff; outline: none;
+  }
+  #catalog-pro-root .etsy-shop-name { margin: 0; }
+  #catalog-pro-root .etsy-shop-name-input {
+    width: min(100%, 28rem); max-width: 100%; border: 1px solid transparent; border-radius: 8px;
+    background: transparent; color: inherit; font: inherit; font-weight: 700; padding: 2px 6px;
+  }
+  #catalog-pro-root .etsy-shop-name-input:hover,
+  #catalog-pro-root .etsy-shop-name-input:focus {
+    border-color: rgba(255,255,255,0.45); background: rgba(255,255,255,0.08); outline: none;
+  }
   #catalog-pro-root .shop-plan-zh { font-size: 11px; color: #64748b; }
   #catalog-pro-root .shop-plan-count { flex-shrink: 0; font-size: 11px; font-weight: 700; color: #0f766e; background: #fff;
     border: 1px solid #99f6e4; border-radius: 999px; padding: 2px 7px; }

@@ -922,8 +922,12 @@ function supplierToShopEnglish(labelZh) {
   return `${short} Shop`;
 }
 
-/** Public-facing English shop title (storefront / PDF). Strips leftover 汉字. */
+/** Public-facing English shop title (storefront / PDF). Respects user-edited names. */
 function displayShopNameEn(shop) {
+  if (shop && shop.nameCustom && shop.nameEn) {
+    const custom = String(shop.nameEn).trim();
+    if (custom) return custom;
+  }
   const raw = String((shop && (shop.nameEn || shop.themeEn)) || 'Handmade Shop');
   if (!hasChineseChars(raw)) return raw.replace(/\s+Shop\s+(\d+)$/i, ' $1').trim();
   const titles = [];
@@ -936,6 +940,37 @@ function displayShopNameEn(shop) {
   const base = englishBrandFromLabel(shop.supplier || shop.nameZh || shop.themeZh || raw, titles);
   if (shop.parts > 1 && shop.part) return `${base} ${shop.part}`;
   return base;
+}
+
+function shopCustomNameKey(shop) {
+  if (!shop) return '';
+  if (shop.supplier) return `sup:${shop.supplier}:${shop.part || 1}`;
+  if (shop.themeKey) return `theme:${shop.themeKey}:${shop.part || 1}`;
+  return `id:${shop.id}`;
+}
+
+/** Rename one planned shop; persists across re-plan when the same supplier/theme part remains. */
+function renameShop(shopId, newName) {
+  const shop = getShopById(shopId);
+  if (!shop) return toast('店铺不存在', 'warn');
+  let name = String(newName == null ? '' : newName).trim().replace(/\s+/g, ' ');
+  if (!name) return toast('店名不能为空', 'warn');
+  if (name.length > 60) name = name.slice(0, 60);
+  shop.nameEn = name;
+  shop.nameCustom = true;
+  (shop.itemIndexes || []).forEach((idx) => {
+    const it = parsedItems[idx];
+    if (it) {
+      it.shop_name_en = name;
+      it.shop_name = shop.nameZh || name;
+    }
+  });
+  saveShopPlan();
+  try { saveItems(true); } catch (e) {}
+  renderShopPlanList();
+  renderPages();
+  toast(`店名已改为「${name}」`, 'ok', 2600);
+  return name;
 }
 
 function categoryToShopEnglish(labelZh) {
@@ -1169,6 +1204,13 @@ function rebuildShopPlan(opts) {
   const groupBy = opts.groupBy === 'supplier'
     ? 'supplier'
     : (opts.groupBy === 'theme' ? 'theme' : (shopPlan.groupBy === 'supplier' ? 'supplier' : 'theme'));
+  // Keep manually edited shop names across re-plans.
+  const prevCustom = new Map();
+  (shopPlan.shops || []).forEach((s) => {
+    if (!s || !s.nameCustom || !s.nameEn) return;
+    prevCustom.set(s.id, String(s.nameEn).trim());
+    prevCustom.set(shopCustomNameKey(s), String(s.nameEn).trim());
+  });
   // Analyze each title into product niche + material (used by theme mode / cover labels).
   parsedItems.forEach((it) => {
     const theme = inferShopThemeFromTitle(it && it.title);
@@ -1188,6 +1230,7 @@ function rebuildShopPlan(opts) {
   // Safety: never persist a shop over the hard cap.
   shops = shops.map((shop) => {
     const idxs = (shop.itemIndexes || []).slice(0, max);
+    const custom = prevCustom.get(shop.id) || prevCustom.get(shopCustomNameKey(shop));
     return Object.assign({}, shop, {
       itemIndexes: idxs,
       itemSeqs: idxs.map((idx) => {
@@ -1196,6 +1239,8 @@ function rebuildShopPlan(opts) {
       }),
       count: idxs.length,
       groupBy,
+      nameEn: custom || shop.nameEn,
+      nameCustom: !!custom,
     });
   }).filter((s) => s.count > 0);
 
@@ -1673,20 +1718,27 @@ function renderShopPlanList() {
   html += shops.map((s) => {
     const titleEn = displayShopNameEn(s);
     const sub = hasChineseChars(s.nameZh) ? '' : (s.nameZh || '');
-    return `<button type="button" class="shop-plan-item ${currentShopId === s.id ? 'active' : ''}" onclick="switchShop(${A(s.id)})">
+    return `<div class="shop-plan-item ${currentShopId === s.id ? 'active' : ''}" role="button" tabindex="0"
+      onclick="switchShop(${A(s.id)})" onkeydown="if(event.key==='Enter')switchShop(${A(s.id)})">
     <div class="shop-plan-item-main">
-      <strong>${esc(titleEn)}</strong>
+      <input class="shop-name-input" type="text" value="${esc(titleEn)}"
+        title="点击修改店名"
+        onclick="event.stopPropagation()"
+        onfocus="switchShop(${A(s.id)})"
+        onkeydown="if(event.key==='Enter'){event.preventDefault(); this.blur();}"
+        onchange="renameShop(${A(s.id)}, this.value)">
       ${sub ? `<span class="shop-plan-zh">${esc(sub)}</span>` : (s.parts > 1 ? `<span class="shop-plan-zh">Part ${s.part}/${s.parts}</span>` : '')}
+      ${s.nameCustom ? '<span class="shop-plan-zh">已手动命名</span>' : ''}
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
-  </button>`;
+  </div>`;
   }).join('');
   if (shopPlan.groupBy === 'supplier') {
-    html += `<div class="shop-plan-hint">规则：按<strong>供应商 / 供应链</strong>分店，同厂同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分（店名取厂名简称）。</div>
+    html += `<div class="shop-plan-hint">规则：按<strong>供应商 / 供应链</strong>分店，同厂同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分。店名可直接在左侧编辑。</div>
     <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()">重新按供应商规划</button>
     <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()" style="margin-top:6px;">改回按标题品类规划</button>`;
   } else {
-    html += `<div class="shop-plan-hint">规则：按标题识别品类+材质分店（刺绣布艺与金属项链不混店），并自动设计店名；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分。</div>
+    html += `<div class="shop-plan-hint">规则：按标题识别品类+材质分店；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>。店名可直接在左侧编辑。</div>
     <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按标题分析规划</button>
     <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()" style="margin-top:6px;">改按供应商规划（${SHOP_MAX_PRODUCTS}/店）</button>`;
   }
@@ -4024,7 +4076,13 @@ function renderEtsyShopStorefront(shop, pairs) {
       <div class="etsy-shop-identity">
         <div class="etsy-shop-avatar" aria-hidden="true">${esc(shopInitials(shopTitleEn))}</div>
         <div class="etsy-shop-id-text">
-          <h2 class="etsy-shop-name">${esc(shopTitleEn)}</h2>
+          <h2 class="etsy-shop-name">
+            <input class="etsy-shop-name-input" type="text" value="${esc(shopTitleEn)}"
+              title="编辑店名"
+              onclick="event.stopPropagation()"
+              onkeydown="if(event.key==='Enter'){event.preventDefault(); this.blur();}"
+              onchange="renameShop(${A(shop.id)}, this.value)">
+          </h2>
           <p class="etsy-shop-meta">
             <span>${esc(metaBits.join(' · '))}</span>
             <span class="etsy-dot">·</span>
@@ -5463,6 +5521,8 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     hasChineseChars,
     englishBrandFromLabel,
     displayShopNameEn,
+    renameShop,
+    shopCustomNameKey,
     setCatalogViewMode,
     switchShop,
     rebuildShopPlan,
