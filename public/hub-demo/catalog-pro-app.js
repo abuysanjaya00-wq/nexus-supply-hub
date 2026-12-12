@@ -380,11 +380,11 @@ let currentShopId = 'all';
 let currentSupplier = 'all';
 /** Supplier directory rail: collapsed by default; expand to browse supply chains. */
 let supplierDirExpanded = false;
-let shopPlan = { version: 5, maxPerShop: 200, groupBy: 'theme', builtAt: '', shops: [] };
+let shopPlan = { version: 5, maxPerShop: 100, groupBy: 'theme', builtAt: '', shops: [] };
 /** v12: title theme + material split (no fabric/metal mix in one shop). */
 const LS_SHOP_PLAN = 'b2b_shop_plan_v12';
-/** Hard cap: every Etsy shop holds at most 200 listings. */
-const SHOP_MAX_PRODUCTS = 200;
+/** Hard cap: every Etsy shop holds at most 100 listings. */
+const SHOP_MAX_PRODUCTS = 100;
 
 /* ---------- Toast ---------- */
 function toast(msg, type = '', ms = 2600) {
@@ -963,7 +963,7 @@ function shopSlug(label, part) {
  * Same product niche → same shop; different niches do not mix.
  */
 function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
-  // Always hard-cap at 200 — never allow a larger shop.
+  // Always hard-cap at SHOP_MAX_PRODUCTS — never allow a larger shop.
   const max = Math.min(SHOP_MAX_PRODUCTS, Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS));
   const groups = new Map();
   (items || []).forEach((it, idx) => {
@@ -1033,7 +1033,7 @@ function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
 
 /**
  * Split catalog into Etsy shops by supply-chain / factory name.
- * Same supplier → same shop family; auto-split every SHOP_MAX_PRODUCTS (200).
+ * Same supplier → same shop family; auto-split every SHOP_MAX_PRODUCTS (100).
  */
 function groupItemsIntoShopsBySupplier(items, maxPerShop) {
   const max = Math.min(SHOP_MAX_PRODUCTS, Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS));
@@ -1181,7 +1181,7 @@ function rebuildShopPlan(opts) {
     it.shop_material_zh = theme.materialZh || '';
     it.shop_material_en = theme.materialEn || '';
   });
-  const max = SHOP_MAX_PRODUCTS; // fixed 200 / shop
+  const max = SHOP_MAX_PRODUCTS; // fixed 100 / shop
   let shops = groupBy === 'supplier'
     ? groupItemsIntoShopsBySupplier(parsedItems, max)
     : groupItemsIntoShopsByTitleTheme(parsedItems, max);
@@ -1225,7 +1225,7 @@ function rebuildShopPlan(opts) {
     maxPerShop: max,
     groupBy,
     builtAt: new Date().toISOString(),
-    // Keep itemIndexes so render/PDF can enforce the 200 cap reliably.
+    // Keep itemIndexes so render/PDF can enforce the 100 cap reliably.
     shops: shops.map((shop) => Object.assign({}, shop, {
       itemIndexes: (shop.itemIndexes || []).slice(0, max),
       count: Math.min(max, (shop.itemIndexes || []).length || shop.count || 0),
@@ -1617,7 +1617,7 @@ function planEtsyShops() {
   );
 }
 
-/** Preview how many shops a supplier-based plan would create (200 / shop). */
+/** Preview how many shops a supplier-based plan would create (100 / shop). */
 function estimateSupplierShopSplits(rows, unlabeled) {
   const max = SHOP_MAX_PRODUCTS;
   let shops = 0;
@@ -1635,7 +1635,7 @@ function estimateSupplierShopSplits(rows, unlabeled) {
   return { shops, suppliers };
 }
 
-/** Supplier-section shop plan: one supply chain per shop family, 200 listings max. */
+/** Supplier-section shop plan: one supply chain per shop family, 100 listings max. */
 function planSupplierShops() {
   if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
   try { scrubJunkImportLabels(parsedItems); } catch (e) {}
