@@ -81,8 +81,8 @@ const DEFAULT_PRICING_CONFIG = {
   },
   // ★ 零售价 = 总成本¥ × retailMultiplier（人民币数字直接当美金，默认 1.0）
   retailMultiplier: 1.0,
-  dropRate: 0.75,
-  commissionPct: 5,
+  dropRate: 0.60, // 代发价 = 零售价 × 60%
+  commissionPct: 0, // 取消团队佣金
   fxAutoRefresh: true
 };
 
@@ -199,8 +199,8 @@ function calcPricing(item, cfg) {
   if (rawPrice > 0) {
     // ★ 零售价 = 总成本¥ × 倍数（人民币数字直接当美金）
     retail = r2(totalCostRmb * mult);
-    drop = r2(retail * num(c.dropRate, 0.75));
-    commission = r2(drop * num(c.commissionPct, 5) / 100);
+    drop = r2(retail * num(c.dropRate, 0.60));
+    commission = r2(drop * num(c.commissionPct, 0) / 100);
     etsyFeeTotal = r2(retail*(num(e.transactionPct)+num(e.paymentPct)+num(e.adsPct))/100 + num(e.paymentFixedUsd) + num(e.listingFeeUsd));
     myProfit = r2(drop - totalCostUsd - commission);
     resellerProfit = r2(retail - drop - etsyFeeTotal);
@@ -213,7 +213,7 @@ function calcPricing(item, cfg) {
   if (hasCustomDrop) drop = num(cp.dropship);
   // 手工改过任一价格后，利润与费率随之重算，保证明细与合计自洽
   if (rawPrice > 0 && (hasCustomDrop || hasCustomRetail)) {
-    commission = r2(drop * num(c.commissionPct, 5) / 100);
+    commission = r2(drop * num(c.commissionPct, 0) / 100);
     etsyFeeTotal = r2(retail*(num(e.transactionPct)+num(e.paymentPct)+num(e.adsPct))/100 + num(e.paymentFixedUsd) + num(e.listingFeeUsd));
     myProfit = r2(drop - totalCostUsd - commission);
     resellerProfit = r2(retail - drop - etsyFeeTotal);
@@ -229,8 +229,8 @@ function calcPricing(item, cfg) {
     storageFreeDays: store.freeDays, storageStayDays: store.stayDays,
     orderHandlingFee: orderFee,
     totalCostRmb: r2(totalCostRmb), totalCostUsd: r2(totalCostUsd),
-    retail, drop, msrp: r2(retail*1.4),
-    commission, commissionPct: num(c.commissionPct, 5),
+    retail, drop, msrp: r2(retail*1.4), dropRate: num(c.dropRate, 0.60),
+    commission, commissionPct: num(c.commissionPct, 0),
     myProfit, myProfitRmb: r2(myProfit*rate),
     resellerProfit, resellerProfitRmb: r2(resellerProfit*rate),
     etsyFeeTotal,
@@ -1168,9 +1168,19 @@ function loadState() {
   } catch (e) { APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)); }
 
   // Migrate: catalog shipping weight locked to 100g for all SKUs.
+  let cfgDirty = false;
   if (num(APP_CFG.forceShippingWeightKg, -1) !== 0.1 || num(APP_CFG.defaultWeightKg, 0) !== 0.1) {
     APP_CFG.forceShippingWeightKg = 0.1;
     APP_CFG.defaultWeightKg = 0.1;
+    cfgDirty = true;
+  }
+  // Migrate: no team commission; dropship = 60% of retail.
+  if (num(APP_CFG.commissionPct, -1) !== 0 || Math.abs(num(APP_CFG.dropRate, 0) - 0.6) > 1e-9) {
+    APP_CFG.commissionPct = 0;
+    APP_CFG.dropRate = 0.6;
+    cfgDirty = true;
+  }
+  if (cfgDirty) {
     try { saveCfg(); } catch (e) {}
   }
 
@@ -1487,15 +1497,16 @@ function renderConfigPanel() {
         oninput="APP_CFG.retailMultiplier=parseFloat(this.value);this.previousElementSibling.querySelector('.val').textContent=parseFloat(this.value).toFixed(2)+'×';saveCfg();renderPages()">
     </div>
     <div class="config-item">
-      <label>代发折扣（代发价 ÷ 零售价）<span class="val">${Math.round(num(c.dropRate,0.75)*100)}%</span></label>
-      <input type="range" min="60" max="95" step="1" value="${Math.round(num(c.dropRate,0.75)*100)}"
+      <label>代发折扣（代发价 ÷ 零售价）<span class="val">${Math.round(num(c.dropRate,0.60)*100)}%</span></label>
+      <input type="range" min="50" max="95" step="1" value="${Math.round(num(c.dropRate,0.60)*100)}"
         oninput="APP_CFG.dropRate=parseFloat(this.value)/100;this.previousElementSibling.querySelector('.val').textContent=this.value+'%';saveCfg();renderPages()">
     </div>
     <div class="config-item">
-      <label>团队佣金（按实收代发价）<span class="val">${num(c.commissionPct,5)}%</span></label>
-      <input type="range" min="0" max="15" step="0.5" value="${num(c.commissionPct,5)}"
+      <label>团队佣金（按实收代发价）<span class="val">${num(c.commissionPct,0)}%</span></label>
+      <input type="range" min="0" max="15" step="0.5" value="${num(c.commissionPct,0)}"
         oninput="APP_CFG.commissionPct=parseFloat(this.value);this.previousElementSibling.querySelector('.val').textContent=this.value+'%';saveCfg();renderPages()">
     </div>
+    <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">当前默认：代发 = 零售 × 60%，团队佣金 0%。</div>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:11.5px;line-height:1.7;color:#475569;margin-top:6px;">
       <b>样例试算</b>（拿货 ¥30 / 0.3kg）：<br>
       总成本 ¥${demo.totalCostRmb} × ${num(c.retailMultiplier,1).toFixed(2)} → 零售 $${demo.retail} · 代发 $${demo.drop}<br>
@@ -2255,7 +2266,7 @@ function renderModalPrice(item) {
     <div class="price-group-title">售价</div>
     <div class="modal-price-row"><span class="k">定价倍数<span class="sub">零售 $ = 总成本 ¥ × ${num(p.retailMultiplier,1).toFixed(2)}</span></span><span class="v">×${num(p.retailMultiplier,1).toFixed(2)}</span></div>
     <div class="modal-price-row etsy"><span class="k">Etsy 零售价<span class="sub">¥${fmt(p.totalCostRmb)} × ${num(p.retailMultiplier,1).toFixed(2)} → 直接作为美金</span></span><span class="v">$${fmt(p.retail)}</span></div>
-    <div class="modal-price-row dropship"><span class="k">Dropship（实收代发价）<span class="sub">零售 × ${Math.round(num(p.dropRate,0.75)*100)}%</span></span><span class="v">$${fmt(p.drop)}</span></div>
+    <div class="modal-price-row dropship"><span class="k">Dropship（实收代发价）<span class="sub">零售 × ${Math.round(num(p.dropRate,0.60)*100)}%</span></span><span class="v">$${fmt(p.drop)}</span></div>
     <div class="modal-price-row msrp"><span class="k">MSRP 划线价</span><span class="v">$${fmt(p.msrp)}</span></div>
     <div class="price-group-title">佣金与平台费</div>
     <div class="modal-price-row"><span class="k">团队佣金（${p.commissionPct}%，店主承担）</span><span class="v">$${fmt(p.commission)}</span></div>
