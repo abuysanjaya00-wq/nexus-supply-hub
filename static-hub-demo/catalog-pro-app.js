@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <details class=\"product-info-fold\" id=\"productInfoFold\">\n        <summary>📦 产品信息（供应商 / 工艺）</summary>\n        <div class=\"edit-attr-area\" style=\"margin-top:8px;\">\n          <label>🏪 供应商 / 商家</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n          </div>\n          <div class=\"attr-hint\">不在目录卡片上展示；点供应商目录或搜索可筛同一供应链</div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <label>🧵 工艺</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalCraft\" placeholder=\"工艺（可选）\" onchange=\"saveCraft()\" onblur=\"saveCraft()\">\n          </div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <button type=\"button\" class=\"btn-save-cat\" onclick=\"openShipChannelForModalItem()\">✈️ 为此供应商配置物流公式</button>\n          <div class=\"attr-hint\">打开参数设置中的物流价格通道，可按供应链设置不同计重与档位</div>\n        </div>\n      </details>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"ghost\" onclick=\"selectAllChineseScan(true)\">勾选全部中文</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"selectAllChineseScan(false)\">取消勾选</button>\n    <button type=\"button\" class=\"danger\" onclick=\"deleteSelectedScanItems()\">删除已勾选</button>\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除全部疑似水印/中文</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <details class=\"product-info-fold\" id=\"productInfoFold\">\n        <summary>📦 产品信息（供应商 / 工艺）</summary>\n        <div class=\"edit-attr-area\" style=\"margin-top:8px;\">\n          <label>🏪 供应商 / 商家</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n          </div>\n          <div class=\"attr-hint\">不在目录卡片上展示；点供应商目录或搜索可筛同一供应链</div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <label>🧵 工艺</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalCraft\" placeholder=\"工艺（可选）\" onchange=\"saveCraft()\" onblur=\"saveCraft()\">\n          </div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <button type=\"button\" class=\"btn-save-cat\" onclick=\"openShipChannelForModalItem()\">✈️ 为此供应商配置物流公式</button>\n          <div class=\"attr-hint\">打开参数设置中的物流价格通道，可按供应链设置不同计重与档位</div>\n        </div>\n      </details>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -1855,6 +1855,10 @@ function exportShopCatalog() {
 
 let logoScanBusy = false;
 let logoScanResults = []; // { idx, title, verdict, score, reason, corners }
+/** Checked rows in the Chinese / watermark scan panel (parsedItems indexes). */
+let selectedScanIdxs = new Set();
+/** Checked catalog cards for bulk delete (prefer item._seq, else idx:N). */
+let selectedItemKeys = new Set();
 
 function loadImageForScan(src) {
   return new Promise((resolve, reject) => {
@@ -2183,30 +2187,210 @@ function openLogoScanPanel() {
   if (panel) panel.hidden = false;
 }
 
+function itemHasChineseFlag(it) {
+  if (!it) return false;
+  if (it.zh_text) return true;
+  if (it.logo_reason && /中文/.test(String(it.logo_reason))) return true;
+  return false;
+}
+
+function itemSelectKey(it, idx) {
+  if (it && it._seq != null && it._seq !== '') return String(it._seq);
+  return `idx:${idx}`;
+}
+
+function isItemSelected(it, idx) {
+  return selectedItemKeys.has(itemSelectKey(it, idx));
+}
+
+function toggleScanSelect(idx, checked) {
+  const n = Number(idx);
+  if (!Number.isFinite(n)) return;
+  if (checked) selectedScanIdxs.add(n);
+  else selectedScanIdxs.delete(n);
+  const countEl = $cpro('logoScanSelectedCount');
+  if (countEl) countEl.textContent = `已勾选 ${selectedScanIdxs.size} 款`;
+}
+
+function selectAllChineseScan(on) {
+  const want = on !== false;
+  selectedScanIdxs = new Set();
+  if (want) {
+    const zhIdxs = logoScanResults
+      .filter((r) => r && (r.zhText || itemHasChineseFlag(parsedItems[r.idx])))
+      .map((r) => r.idx);
+    if (zhIdxs.length) {
+      selectedScanIdxs = new Set(zhIdxs);
+    } else {
+      logoScanResults.forEach((r) => {
+        if (r && (r.verdict === 'logo' || r.verdict === 'suspect')) selectedScanIdxs.add(r.idx);
+      });
+    }
+  }
+  renderLogoScanPanel();
+  toast(want ? `已勾选 ${selectedScanIdxs.size} 款中文/标记商品` : '已取消勾选', 'ok', 2200);
+}
+
+function deleteSelectedScanItems() {
+  const idxs = [...selectedScanIdxs]
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n >= 0 && n < parsedItems.length)
+    .sort((a, b) => b - a);
+  if (!idxs.length) return toast('请先勾选要删除的中文/水印款', 'warn');
+  if (!confirm(`确认删除已勾选的 ${idxs.length} 款？`)) return;
+  pushUndo(`删除勾选 ${idxs.length} 款`);
+  const removed = new Set(idxs);
+  idxs.forEach((idx) => {
+    if (idx >= 0 && idx < parsedItems.length) parsedItems.splice(idx, 1);
+  });
+  selectedScanIdxs = new Set();
+  selectedItemKeys = new Set();
+  logoScanResults = logoScanResults
+    .filter((r) => r && !removed.has(r.idx))
+    .map((r) => {
+      // Indexes after splice are stale — rebuild from remaining items by title/src match is hard;
+      // clear and rely on flags on items instead.
+      return r;
+    });
+  // Rebuild scan result indexes against current parsedItems.
+  logoScanResults = [];
+  parsedItems.forEach((it, idx) => {
+    if (!it) return;
+    if (!(it.zh_text || it.logo_flag === 'logo' || it.logo_flag === 'suspect')) return;
+    logoScanResults.push({
+      idx,
+      title: it.title || `商品 ${idx + 1}`,
+      verdict: it.logo_flag || (it.zh_text ? 'suspect' : 'clean'),
+      score: num(it.logo_score, 0),
+      reason: it.logo_reason || (it.zh_text ? '含中文文案' : ''),
+      corners: {},
+      zhText: !!it.zh_text,
+    });
+  });
+  saveItems(true);
+  renderLogoScanPanel();
+  renderCategories();
+  renderPages();
+  toast(`已删除勾选的 ${idxs.length} 款`, 'ok', 3200);
+}
+
+function toggleItemSelect(idx, checked, ev) {
+  if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  const it = parsedItems[idx];
+  if (!it) return;
+  const key = itemSelectKey(it, idx);
+  if (checked) selectedItemKeys.add(key);
+  else selectedItemKeys.delete(key);
+  renderBulkSelectBar();
+}
+
+function selectAllVisibleChinese(on) {
+  const want = on !== false;
+  if (!want) {
+    selectedItemKeys = new Set();
+    renderPages();
+    toast('已取消勾选', 'ok', 1800);
+    return;
+  }
+  let n = 0;
+  parsedItems.forEach((it, idx) => {
+    if (!itemHasChineseFlag(it) && it.logo_flag !== 'logo' && it.logo_flag !== 'suspect') return;
+    if (!itemHasChineseFlag(it)) return;
+    selectedItemKeys.add(itemSelectKey(it, idx));
+    n += 1;
+  });
+  renderPages();
+  toast(n ? `已勾选全部 ${n} 款含中文文案商品` : '当前没有标记为含中文的商品（请先扫中文/水印）', n ? 'ok' : 'warn', 3200);
+}
+
+function deleteSelectedItems() {
+  const keys = selectedItemKeys;
+  if (!keys.size) return toast('请先勾选要删除的商品', 'warn');
+  const idxs = [];
+  parsedItems.forEach((it, idx) => {
+    if (keys.has(itemSelectKey(it, idx))) idxs.push(idx);
+  });
+  if (!idxs.length) {
+    selectedItemKeys = new Set();
+    renderBulkSelectBar();
+    return toast('勾选项已失效，请重新勾选', 'warn');
+  }
+  if (!confirm(`确认删除已勾选的 ${idxs.length} 款？`)) return;
+  pushUndo(`删除勾选 ${idxs.length} 款`);
+  idxs.sort((a, b) => b - a).forEach((idx) => parsedItems.splice(idx, 1));
+  selectedItemKeys = new Set();
+  selectedScanIdxs = new Set();
+  logoScanResults = [];
+  parsedItems.forEach((it, idx) => {
+    if (!it) return;
+    if (!(it.zh_text || it.logo_flag === 'logo' || it.logo_flag === 'suspect')) return;
+    logoScanResults.push({
+      idx,
+      title: it.title || `商品 ${idx + 1}`,
+      verdict: it.logo_flag || (it.zh_text ? 'suspect' : 'clean'),
+      score: num(it.logo_score, 0),
+      reason: it.logo_reason || (it.zh_text ? '含中文文案' : ''),
+      corners: {},
+      zhText: !!it.zh_text,
+    });
+  });
+  saveItems(true);
+  try { renderLogoScanPanel(); } catch (e) {}
+  renderCategories();
+  renderPages();
+  toast(`已删除勾选的 ${idxs.length} 款`, 'ok', 3200);
+}
+
+function renderBulkSelectBar() {
+  let bar = document.getElementById('bulkSelectBar');
+  const host = document.getElementById('catalog-pro-root') || document.body;
+  if (!selectedItemKeys.size) {
+    if (bar) bar.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'bulkSelectBar';
+    bar.className = 'bulk-select-bar';
+    host.appendChild(bar);
+  }
+  bar.innerHTML = `<span>已勾选 <strong>${selectedItemKeys.size}</strong> 款</span>
+    <button type="button" class="ghost" onclick="selectAllVisibleChinese(true)">全选含中文</button>
+    <button type="button" class="ghost" onclick="selectAllVisibleChinese(false)">取消勾选</button>
+    <button type="button" class="danger" onclick="deleteSelectedItems()">删除已勾选</button>`;
+}
+
 function renderLogoScanPanel() {
   const summary = $cpro('logoScanSummary');
   const list = $cpro('logoScanList');
   if (!summary || !list) return;
   const logo = logoScanResults.filter((r) => r.verdict === 'logo').length;
   const suspect = logoScanResults.filter((r) => r.verdict === 'suspect').length;
-  const zh = logoScanResults.filter((r) => r.zhText).length;
+  const zh = logoScanResults.filter((r) => r.zhText || itemHasChineseFlag(parsedItems[r.idx])).length;
   const clean = logoScanResults.filter((r) => r.verdict === 'clean').length;
   const unread = logoScanResults.filter((r) => r.verdict === 'unreadable' || r.verdict === 'empty').length;
-  summary.textContent = `扫描 ${logoScanResults.length} 款：中文文案 ${zh} · 含水印/Logo ${logo} · 可疑 ${suspect} · 干净 ${clean} · 无法检测 ${unread}`;
+  summary.innerHTML = `扫描 ${logoScanResults.length} 款：中文文案 ${zh} · 含水印/Logo ${logo} · 可疑 ${suspect} · 干净 ${clean} · 无法检测 ${unread}`
+    + ` · <span id="logoScanSelectedCount">已勾选 ${selectedScanIdxs.size} 款</span>`;
   const flagged = logoScanResults
-    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect')
+    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect' || r.zhText || itemHasChineseFlag(parsedItems[r.idx]))
     .sort((a, b) => (Number(b.zhText) - Number(a.zhText)) || b.score - a.score);
   list.innerHTML = flagged.length
     ? flagged
-        .slice(0, 120)
-        .map(
-          (r) => `<div class="logo-scan-row ${r.verdict}${r.zhText ? ' zh-text' : ''}">
-        <button type="button" class="ghost small" onclick="openModal(${r.idx})">看图</button>
-        <span class="logo-scan-badge">${r.zhText ? '中文' : (r.verdict === 'logo' ? 'Logo' : '可疑')}</span>
+        .slice(0, 200)
+        .map((r) => {
+          const checked = selectedScanIdxs.has(r.idx) ? 'checked' : '';
+          const badge = (r.zhText || itemHasChineseFlag(parsedItems[r.idx]))
+            ? '中文'
+            : (r.verdict === 'logo' ? 'Logo' : '可疑');
+          return `<label class="logo-scan-row ${r.verdict}${(r.zhText || itemHasChineseFlag(parsedItems[r.idx])) ? ' zh-text' : ''}${checked ? ' is-checked' : ''}">
+        <input type="checkbox" class="logo-scan-check" ${checked}
+          onchange="toggleScanSelect(${r.idx}, this.checked)">
+        <button type="button" class="ghost small" onclick="event.preventDefault(); openModal(${r.idx})">看图</button>
+        <span class="logo-scan-badge">${badge}</span>
         <span class="logo-scan-title">${esc(r.title)}</span>
         <span class="logo-scan-reason">${esc(r.reason)}</span>
-      </div>`,
-        )
+      </label>`;
+        })
         .join('')
     : `<p class="muted">没有需要处理的中文文案 / 水印款（或全部无法检测）。</p>`;
   openLogoScanPanel();
@@ -2285,6 +2469,17 @@ async function scanLogoWatermarks(opts) {
       }
     });
     logoScanResults = [...resultsByIdx.values()].sort((a, b) => a.idx - b.idx);
+    // Pre-check Chinese rows so user can review then bulk-delete.
+    selectedScanIdxs = new Set(
+      logoScanResults
+        .filter((r) => r && (r.zhText || itemHasChineseFlag(parsedItems[r.idx])))
+        .map((r) => r.idx),
+    );
+    if (!selectedScanIdxs.size) {
+      logoScanResults.forEach((r) => {
+        if (r && (r.verdict === 'logo' || r.verdict === 'suspect')) selectedScanIdxs.add(r.idx);
+      });
+    }
     saveItems(true);
     renderLogoScanPanel();
     renderPages();
@@ -2292,8 +2487,8 @@ async function scanLogoWatermarks(opts) {
     const flagged = logoScanResults.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect').length;
     toast(
       zhN
-        ? `检索完成：发现 ${zhN} 款中文文案主图（共 ${flagged} 款需处理）`
-        : `扫描完成：${flagged} 款疑似水印/文案`,
+        ? `检索完成：发现 ${zhN} 款中文文案主图（已勾选，可点「删除已勾选」）`
+        : `扫描完成：${flagged} 款疑似水印/文案（已勾选可批量删除）`,
       flagged ? 'warn' : 'ok',
       4500,
     );
@@ -2317,16 +2512,18 @@ function autoScanChineseTextImages(freshItems) {
 
 function deleteLogoFlaggedItems() {
   const idxs = logoScanResults
-    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect')
+    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect' || r.zhText || itemHasChineseFlag(parsedItems[r.idx]))
     .map((r) => r.idx)
     .sort((a, b) => b - a);
   if (!idxs.length) return toast('没有可删除的标记款', 'warn');
-  if (!confirm(`确认删除 ${idxs.length} 个疑似含水印/Logo 的产品？`)) return;
-  pushUndo('删除含水印/Logo 款');
+  if (!confirm(`确认删除 ${idxs.length} 个疑似含水印/中文文案的产品？`)) return;
+  pushUndo('删除含水印/中文款');
   idxs.forEach((idx) => {
     if (idx >= 0 && idx < parsedItems.length) parsedItems.splice(idx, 1);
   });
   logoScanResults = [];
+  selectedScanIdxs = new Set();
+  selectedItemKeys = new Set();
   saveItems(true);
   closeLogoScanPanel();
   renderCategories();
@@ -2402,8 +2599,11 @@ function clearLogoFlags() {
     delete it.logo_flag;
     delete it.logo_score;
     delete it.logo_reason;
+    delete it.zh_text;
   });
   logoScanResults = [];
+  selectedScanIdxs = new Set();
+  selectedItemKeys = new Set();
   saveItems(true);
   closeLogoScanPanel();
   renderPages();
@@ -3697,13 +3897,24 @@ function renderItemCardHtml(item, idx, bg) {
     ? `<div class="no-img">暂无图片</div>`
     : `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
   // Supplier / craft stay inside modal「产品信息」fold — not on the card face.
-  const flag = item.zh_text || (item.logo_reason && /中文/.test(item.logo_reason))
+  const isZh = itemHasChineseFlag(item);
+  const flag = isZh
     ? `<div class="card-flag"><span class="logo-flag zh">含中文文案</span></div>`
     : (item.logo_flag === 'logo' || item.logo_flag === 'suspect'
       ? `<div class="card-flag"><span class="logo-flag">${item.logo_flag === 'logo' ? '含水印/Logo' : '可疑水印'}</span></div>`
       : '');
+  const canSelect = isZh || item.logo_flag === 'logo' || item.logo_flag === 'suspect';
+  const checked = canSelect && isItemSelected(item, idx);
+  const checkHtml = canSelect
+    ? `<label class="card-select" onclick="event.stopPropagation()">
+        <input type="checkbox" ${checked ? 'checked' : ''}
+          onchange="toggleItemSelect(${idx}, this.checked, event)"
+          title="勾选后可批量删除">
+      </label>`
+    : '';
   return `
-        <div class="card" onclick="openModal(${idx})">
+        <div class="card ${checked ? 'is-selected' : ''}" data-item-idx="${idx}" onclick="openModal(${idx})">
+          ${checkHtml}
           <div class="delete-btn" onclick="deleteItem(event, ${idx})">×</div>
           <div class="img-box ${bg}">${imgHtml}</div>
           <h3>${esc(item.title) || '&nbsp;'}</h3>
@@ -3875,6 +4086,7 @@ function renderPages() {
       });
     }
     previewEl.innerHTML = html;
+    renderBulkSelectBar();
     return;
   }
 
@@ -3968,6 +4180,7 @@ function renderPages() {
       }
     }
     previewEl.innerHTML = html;
+    renderBulkSelectBar();
     return;
   }
 
@@ -3997,6 +4210,7 @@ function renderPages() {
   }
 
   previewEl.innerHTML = html;
+  renderBulkSelectBar();
 }
 
 /* ============================================================
@@ -5234,6 +5448,14 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     autoScanChineseTextImages,
     scanLogoWatermarks,
     deleteLogoFlaggedItems,
+    toggleScanSelect,
+    selectAllChineseScan,
+    deleteSelectedScanItems,
+    toggleItemSelect,
+    selectAllVisibleChinese,
+    deleteSelectedItems,
+    itemHasChineseFlag,
+    renderBulkSelectBar,
     cropLogoFlaggedCorners,
     clearLogoFlags,
     closeLogoScanPanel,
