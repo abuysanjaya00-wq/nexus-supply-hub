@@ -176,8 +176,71 @@
     }
   }
 
+  function stripHeavySupplyRow(p, level) {
+    const o = { ...p };
+    if (level >= 1) {
+      if (o.image && /^data:image\//i.test(String(o.image))) {
+        o.image = "";
+        o._image_stripped = true;
+        if (!o.image_status || o.image_status === "有图") o.image_status = "待补充";
+      }
+      if (Array.isArray(o.detail_images)) {
+        o.detail_images = o.detail_images
+          .filter((u) => u && !/^data:image\//i.test(String(u)))
+          .slice(0, 8);
+      }
+      delete o.raw_import;
+      delete o.unmapped_raw;
+    }
+    if (level >= 2) {
+      o.image = /^https?:\/\//i.test(String(o.image || "")) ? o.image : "";
+      o.detail_images = [];
+      o.tags = String(o.tags || "").slice(0, 200);
+      o.specs = String(o.specs || "").slice(0, 200);
+    }
+    if (level >= 3) {
+      o.image = "";
+      o.detail_images = [];
+      o.category_path = Array.isArray(o.category_path) ? o.category_path.slice(0, 3) : [];
+    }
+    return o;
+  }
+
+  /** Persist hub state with progressive lightening when localStorage quota is exceeded. */
   function save() {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    const tryWrite = (payload) => {
+      localStorage.setItem(KEY, JSON.stringify(payload));
+      return true;
+    };
+    try {
+      return tryWrite(state);
+    } catch (err) {
+      console.warn("localStorage 写入失败，尝试压缩后重试", err);
+      for (let level = 1; level <= 3; level += 1) {
+        try {
+          const supply = (state.supply || []).map((p) => stripHeavySupplyRow(p, level));
+          const importBatches = (state.importBatches || []).map((b) => ({
+            ...b,
+            skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 80) : [],
+          }));
+          const payload = {
+            ...state,
+            supply,
+            importBatches,
+            audit: (state.audit || []).slice(0, 40),
+          };
+          tryWrite(payload);
+          state.supply = supply;
+          state.importBatches = importBatches;
+          state.audit = payload.audit;
+          ui.toast = `存储空间紧张，已自动精简图片/原始字段后保存（级别 ${level}）`;
+          return true;
+        } catch (err2) {
+          console.warn(`压缩级别 ${level} 仍失败`, err2);
+        }
+      }
+      throw err;
+    }
   }
 
   function audit(action, detail) {
@@ -1169,17 +1232,23 @@
         </div>`;
     } else {
       const selected = ui.importDrafts.filter((d) => d.selected);
+      const largeHint = selected.length > 800
+        ? `<p class="muted wrap-text">本次 ${selected.length} 条属于大批量：写入时会自动精简超大字段，并跳过自动同步 Catalog Pro（入库后可手动同步）。写入过程中请勿关闭页面。</p>`
+        : selected.length > 400
+          ? `<p class="muted wrap-text">数量较多时写入可能需要几十秒，请耐心等待进度提示。</p>`
+          : "";
       body = `<div class="callout"><strong>人工确认入库</strong>
         将追加 <strong>${selected.length}</strong> 条到产品总库。重复商品链接会跳过且不新建 Product_ID。不会覆盖旧产品，不会重置本机数据。</div>
+        ${largeHint}
         <ul class="list">
           <li>来源：${esc(ui.importSourceLabel)}</li>
           <li>选中：${selected.length} / ${ui.importDrafts.length}</li>
           <li>跳过重复/错误：${ui.importDrafts.length - selected.length}</li>
         </ul>
         <div class="row import-actions">
-          <button type="button" class="btn ghost" data-act="import-step" data-step="4">返回预览</button>
-          <button type="button" class="btn" data-act="import-commit" ${selected.length ? "" : "disabled"}>确认写入产品总库</button>
-          <button type="button" class="btn ghost" data-act="import-close">取消</button>
+          <button type="button" class="btn ghost" data-act="import-step" data-step="4" ${ui.importBusy ? "disabled" : ""}>返回预览</button>
+          <button type="button" class="btn" data-act="import-commit" ${selected.length && !ui.importBusy ? "" : "disabled"}>${ui.importBusy ? "正在写入…" : "确认写入产品总库"}</button>
+          <button type="button" class="btn ghost" data-act="import-close" ${ui.importBusy ? "disabled" : ""}>取消</button>
         </div>`;
     }
 
@@ -2281,27 +2350,40 @@
     render();
   }
 
-  function commitImportBatch() {
+  async function commitImportBatch() {
     const selected = ui.importDrafts.filter((d) => d.selected && d.check_status !== "不可导入");
     if (!selected.length) return toast("没有可入库的产品");
+    if (ui.importBusy) return toast("正在写入，请稍候…");
 
     const before = state.supply.slice();
     const batchId = uid("batch");
     const at = new Date().toISOString();
     const added = [];
     const skipped = [];
+    const keepRaw = selected.length <= 400;
+    const autoSyncCatalog = selected.length <= 800;
+
+    ui.importBusy = true;
+    ui.toast = `正在写入产品总库（0 / ${selected.length}）…`;
+    render();
+    await new Promise((r) => setTimeout(r, 40));
 
     try {
-      for (const d of selected) {
-        const link = (d.product_url || "").toLowerCase();
+      const existingLinks = new Set(
+        (state.supply || [])
+          .map((p) => String(p.link1688 || p.product_url || "").trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const chunk = 400;
+      for (let i = 0; i < selected.length; i += 1) {
+        const d = selected[i];
+        const link = String(d.product_url || "").trim().toLowerCase();
         if (link) {
-          const exists = state.supply.find(
-            (p) => String(p.link1688 || p.product_url || "").toLowerCase() === link,
-          );
-          if (exists) {
-            skipped.push({ draft_id: d.draft_id, reason: "duplicate_link", product_id: exists.product_id || exists.id });
+          if (existingLinks.has(link)) {
+            skipped.push({ draft_id: d.draft_id, reason: "duplicate_link" });
             continue;
           }
+          existingLinks.add(link);
         }
         const productId = uid("pid");
         const cats =
@@ -2314,12 +2396,17 @@
             category_path: d.category_path || [],
             source_category: d.category || "",
           };
+        let image = d.image || "";
+        // Prefer URL images for bulk persistence; drop huge inline base64 early.
+        if (selected.length > 200 && /^data:image\//i.test(image) && image.length > 120000) {
+          image = "";
+        }
         const row = {
           id: uid("row"),
           product_id: productId,
           title: d.product_name,
-          image: d.image || "",
-          detail_images: d.detail_images || [],
+          image,
+          detail_images: Array.isArray(d.detail_images) ? d.detail_images.slice(0, 8) : [],
           link1688: d.product_url || "",
           product_url: d.product_url || "",
           shop: d.supplier_name || "未填店铺",
@@ -2352,16 +2439,28 @@
           l2: d.l2 || cats.l2 || "",
           l3: d.l3 || cats.l3 || guessL3(d.product_name, d.category || ""),
           fit: fitOf(d.product_name, d.category || ""),
-          verify_status: d.image ? "待核实" : "待补充",
-          image_status: d.image_status || (d.image ? "有图" : "待补充"),
+          verify_status: image ? "待核实" : "待补充",
+          image_status: d.image_status || (image ? "有图" : "待补充"),
           import_batch_id: batchId,
           import_at: at,
           import_source: ui.importSourceLabel,
-          raw_import: d.raw,
-          unmapped_raw: d.unmapped_raw,
         };
+        if (keepRaw) {
+          row.raw_import = d.raw;
+          row.unmapped_raw = d.unmapped_raw;
+        }
         state.supply.unshift(row);
         added.push(row);
+
+        if (i > 0 && i % chunk === 0) {
+          ui.toast = `正在写入产品总库（${i} / ${selected.length}）…`;
+          const toastEl = document.getElementById("toast");
+          if (toastEl) {
+            toastEl.hidden = false;
+            toastEl.textContent = ui.toast;
+          }
+          await new Promise((r) => setTimeout(r, 0));
+        }
       }
 
       state.importBatches = state.importBatches || [];
@@ -2371,7 +2470,7 @@
         source: ui.importSourceLabel,
         added: added.length,
         skipped: skipped.length,
-        skipped_detail: skipped,
+        skipped_detail: skipped.slice(0, 80),
         total_drafts: ui.importDrafts.length,
       });
       state.importBatches = state.importBatches.slice(0, 40);
@@ -2379,7 +2478,12 @@
       save();
 
       let catalogMsg = "";
-      if (added.length && window.CatalogPro && typeof window.CatalogPro.importFromHubSupply === "function") {
+      if (
+        added.length
+        && autoSyncCatalog
+        && window.CatalogPro
+        && typeof window.CatalogPro.importFromHubSupply === "function"
+      ) {
         try {
           const sync = window.CatalogPro.importFromHubSupply(added, { silent: true });
           catalogMsg = `；Catalog Pro 新增 ${sync.added}${sync.skipped ? `、跳过 ${sync.skipped}` : ""}`;
@@ -2389,16 +2493,27 @@
           console.error(syncErr);
           catalogMsg = "；Catalog Pro 同步失败（总库已保存）";
         }
+      } else if (added.length && !autoSyncCatalog) {
+        catalogMsg = "；数量较大，已跳过自动同步 Catalog Pro，请稍后手动点「同步到 Catalog Pro」";
       }
 
       resetImportWizard();
       ui.importOpen = false;
+      ui.importBusy = false;
       toast(`已入库 ${added.length} 个产品${skipped.length ? `，跳过重复 ${skipped.length}` : ""}${catalogMsg}`);
+      render();
       return true;
     } catch (err) {
       console.error(err);
       state.supply = before;
-      toast("入库失败，未写入半截数据");
+      ui.importBusy = false;
+      const quota = /quota|exceeded|存储/i.test(String(err?.name || "") + String(err?.message || ""));
+      toast(
+        quota
+          ? "入库失败：浏览器本地存储空间不足。请减少单次导入数量，或先清除本机数据后再试。"
+          : `入库失败：${err?.message || "未知错误"}（未写入半截数据）`,
+      );
+      render();
       return false;
     }
   }
@@ -2503,8 +2618,9 @@
       return render();
     }
     if (act === "import-commit") {
+      if (ui.importBusy) return toast("正在写入，请稍候…");
       commitImportBatch();
-      return render();
+      return;
     }
     if (act === "toggle-filters") {
       ui.filtersOpen = !ui.filtersOpen;
