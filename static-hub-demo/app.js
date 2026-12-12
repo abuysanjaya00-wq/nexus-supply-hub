@@ -104,7 +104,11 @@
     importImagesByRow: {},
     importDrafts: [],
     importBusy: false,
+    importQueueTick: 0,
   };
+
+  /** Pending File objects for multi-select import (kept outside ui to survive re-render). */
+  let pendingImportFiles = [];
 
   let state = load();
 
@@ -979,6 +983,50 @@
     ui.importDrafts = [];
     ui.importBusy = false;
     ui.listPaste = "";
+    pendingImportFiles = [];
+    ui.importQueueTick = 0;
+  }
+
+  function fileKey(file) {
+    return `${file.name}::${file.size}::${file.lastModified}`;
+  }
+
+  function enqueueImportFiles(fileList) {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (!incoming.length) return 0;
+    const seen = new Set(pendingImportFiles.map(fileKey));
+    let added = 0;
+    incoming.forEach((f) => {
+      const k = fileKey(f);
+      if (seen.has(k)) return;
+      seen.add(k);
+      pendingImportFiles.push(f);
+      added += 1;
+    });
+    ui.importQueueTick += 1;
+    return added;
+  }
+
+  function renderImportQueue() {
+    if (!pendingImportFiles.length) {
+      return `<p class="muted wrap-text">尚未选择文件。可多次点「添加文件」，或在对话框里按住 <kbd>Ctrl</kbd>（Mac：<kbd>⌘</kbd>）/ <kbd>Shift</kbd> 一次多选。</p>`;
+    }
+    const items = pendingImportFiles
+      .map((f, i) => {
+        const kb = f.size ? `${Math.max(1, Math.round(f.size / 1024))} KB` : "";
+        return `<li class="import-queue-item">
+          <span class="wrap-text">${esc(f.name)}</span>
+          <span class="muted">${esc(kb)}</span>
+          <button type="button" class="btn ghost small" data-act="import-queue-remove" data-idx="${i}">移除</button>
+        </li>`;
+      })
+      .join("");
+    return `<div class="import-queue">
+      <div class="import-queue-head"><strong>已选 ${pendingImportFiles.length} 个文件</strong>
+        <button type="button" class="btn ghost small" data-act="import-queue-clear">清空列表</button>
+      </div>
+      <ul class="import-queue-list">${items}</ul>
+    </div>`;
   }
 
   function importStepNav() {
@@ -1009,11 +1057,13 @@
     let body = "";
     if (ui.importStep === 1) {
       body = `<div class="import-drop" id="import-drop" tabindex="0">
-          <p><strong>拖拽文件到此处</strong>，或选择文件 / 粘贴表格</p>
-          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt；可一次多选多个文件合并导入。粘贴时请包含表头行。</p>
+          <p><strong>拖拽多个表格到此处</strong>，或点下方按钮添加文件</p>
+          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt。可<strong>多次添加</strong>，或在系统对话框按住 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>/<kbd>Shift</kbd> 一次多选；选完后点「开始合并导入」。</p>
           <div class="row import-actions">
-            <label class="btn">选择文件（可多选）<input id="list-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/plain,text/csv" hidden /></label>
+            <label class="btn">添加文件<input id="list-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" hidden /></label>
+            <button type="button" class="btn" data-act="import-queue-start" ${ui.importBusy || !pendingImportFiles.length ? "disabled" : ""}>开始合并导入（${pendingImportFiles.length}）</button>
           </div>
+          ${renderImportQueue()}
         </div>
         <label class="field">粘贴 Excel / CSV 文本
           <textarea id="list-paste" class="import-paste" placeholder="名称&#9;价格&#9;类目&#9;店铺&#9;工艺&#9;图片">${esc(ui.listPaste)}</textarea>
@@ -1989,16 +2039,20 @@
       });
       drop.addEventListener("drop", (e) => {
         const files = e.dataTransfer && e.dataTransfer.files;
-        if (files && files.length) beginImportFromFiles(files);
+        if (!files || !files.length) return;
+        const n = enqueueImportFiles(files);
+        toast(n ? `已加入 ${n} 个文件，可继续添加或开始导入` : "文件已在列表中");
+        render();
       });
     }
     const listFile = document.getElementById("list-file");
     if (listFile) listFile.addEventListener("change", () => {
       const files = listFile.files;
       if (!files || !files.length) return;
-      beginImportFromFiles(files).finally(() => {
-        listFile.value = "";
-      });
+      const n = enqueueImportFiles(files);
+      listFile.value = "";
+      toast(n ? `已加入 ${n} 个文件，可继续添加或开始导入` : "文件已在列表中");
+      render();
     });
     const intakeFile = document.getElementById("intake-file");
     if (intakeFile) intakeFile.addEventListener("change", () => {
@@ -2411,6 +2465,29 @@
       resetImportWizard();
       ui.importOpen = false;
       return render();
+    }
+    if (act === "import-queue-clear") {
+      pendingImportFiles = [];
+      ui.importQueueTick += 1;
+      return render();
+    }
+    if (act === "import-queue-remove") {
+      const idx = Number(el.getAttribute("data-idx"));
+      if (Number.isFinite(idx) && idx >= 0 && idx < pendingImportFiles.length) {
+        pendingImportFiles.splice(idx, 1);
+        ui.importQueueTick += 1;
+      }
+      return render();
+    }
+    if (act === "import-queue-start") {
+      if (!pendingImportFiles.length) return toast("请先添加表格文件");
+      const files = pendingImportFiles.slice();
+      return beginImportFromFiles(files).then((ok) => {
+        if (ok) {
+          pendingImportFiles = [];
+          ui.importQueueTick += 1;
+        }
+      });
     }
     if (act === "import-parse-paste") return beginImportFromPaste();
     if (act === "import-step") {
