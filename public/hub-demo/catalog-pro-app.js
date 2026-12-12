@@ -864,6 +864,28 @@ function shopThemeOfItem(it) {
   return inferShopThemeFromTitle(it && it.title);
 }
 
+function hasChineseChars(s) {
+  return /[\u4e00-\u9fff]/.test(String(s || ''));
+}
+
+const SUPPLIER_SHOP_PREFIXES = [
+  'Lumen', 'Glimmer', 'Nest', 'Harbor', 'Cedar', 'Aurora', 'Velvet', 'Pine',
+  'Copper', 'Silk', 'Amber', 'Willow', 'Coral', 'Moss', 'Ivory', 'Ember',
+];
+
+/** Stable English brand for a Chinese (or mixed) supplier label — never keeps 汉字. */
+function englishBrandFromLabel(label, sampleTitles) {
+  const titles = Array.isArray(sampleTitles) ? sampleTitles.filter(Boolean) : [];
+  if (titles.length) {
+    const theme = inferShopThemeFromTitle(titles[0]);
+    const designed = designShopName(theme, 1, 1, titles);
+    if (designed.nameEn && !hasChineseChars(designed.nameEn)) return designed.nameEn;
+  }
+  const key = String(label || 'supply');
+  const h = Math.abs(hashStr(key));
+  return `${SUPPLIER_SHOP_PREFIXES[h % SUPPLIER_SHOP_PREFIXES.length]} ${SHOP_NAME_SUFFIXES[(h >> 3) % SHOP_NAME_SUFFIXES.length]}`;
+}
+
 /** English-ish shop label from supplier name (legacy helper). */
 function supplierToShopEnglish(labelZh) {
   if (!labelZh || labelZh === '未标注供应链' || labelZh === '未识别品类') return 'Unsorted Finds';
@@ -894,8 +916,26 @@ function supplierToShopEnglish(labelZh) {
     '家居装饰': 'Home Decor',
   };
   if (map[labelZh]) return map[labelZh];
+  // Never surface Chinese factory names as the Etsy English shop title.
+  if (hasChineseChars(labelZh)) return englishBrandFromLabel(labelZh);
   const short = labelZh.length > 18 ? `${labelZh.slice(0, 16)}…` : labelZh;
   return `${short} Shop`;
+}
+
+/** Public-facing English shop title (storefront / PDF). Strips leftover 汉字. */
+function displayShopNameEn(shop) {
+  const raw = String((shop && (shop.nameEn || shop.themeEn)) || 'Handmade Shop');
+  if (!hasChineseChars(raw)) return raw.replace(/\s+Shop\s+(\d+)$/i, ' $1').trim();
+  const titles = [];
+  try {
+    (shop.itemIndexes || []).slice(0, 8).forEach((idx) => {
+      const it = parsedItems[idx];
+      if (it && it.title) titles.push(it.title);
+    });
+  } catch (e) { /* ignore */ }
+  const base = englishBrandFromLabel(shop.supplier || shop.nameZh || shop.themeZh || raw, titles);
+  if (shop.parts > 1 && shop.part) return `${base} ${shop.part}`;
+  return base;
 }
 
 function categoryToShopEnglish(labelZh) {
@@ -1031,15 +1071,17 @@ function groupItemsIntoShopsBySupplier(items, maxPerShop) {
     const shortZh = supplierName === '未标注供应链'
       ? '未标注供应商'
       : (shortSupplierLabel(supplierName) || supplierName);
-    const enBase = supplierName === '未标注供应链'
-      ? 'Unsorted Supply'
-      : supplierToShopEnglish(shortZh);
     for (let p = 0; p < parts; p += 1) {
       const slice = list.slice(p * max, (p + 1) * max);
       const part = p + 1;
+      const sampleTitles = slice.map(({ it }) => it && it.title).filter(Boolean);
+      const enBase = supplierName === '未标注供应链'
+        ? 'Unsorted Supply'
+        : englishBrandFromLabel(shortZh, sampleTitles);
+      // Etsy-facing title must be English-only; keep Chinese only in internal nameZh.
       const nameEn = parts > 1 ? `${enBase} ${part}` : enBase;
       const nameZh = parts > 1 ? `${shortZh} · ${part}/${parts}` : shortZh;
-      const themeHint = inferShopThemeFromTitle(slice[0] && slice[0].it && slice[0].it.title);
+      const themeHint = inferShopThemeFromTitle(sampleTitles[0] || '');
       shops.push({
         id: shopSlug(`supplier-${supplierName}`, part),
         themeKey: `supplier__${supplierName}`,
@@ -1628,13 +1670,17 @@ function renderShopPlanList() {
     <strong>全部店铺预览</strong>
     <span>${shops.length} 店</span>
   </button>`;
-  html += shops.map((s) => `<button type="button" class="shop-plan-item ${currentShopId === s.id ? 'active' : ''}" onclick="switchShop(${A(s.id)})">
+  html += shops.map((s) => {
+    const titleEn = displayShopNameEn(s);
+    const sub = hasChineseChars(s.nameZh) ? '' : (s.nameZh || '');
+    return `<button type="button" class="shop-plan-item ${currentShopId === s.id ? 'active' : ''}" onclick="switchShop(${A(s.id)})">
     <div class="shop-plan-item-main">
-      <strong>${esc(s.nameEn)}</strong>
-      <span class="shop-plan-zh">${esc(s.nameZh)}</span>
+      <strong>${esc(titleEn)}</strong>
+      ${sub ? `<span class="shop-plan-zh">${esc(sub)}</span>` : (s.parts > 1 ? `<span class="shop-plan-zh">Part ${s.part}/${s.parts}</span>` : '')}
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
-  </button>`).join('');
+  </button>`;
+  }).join('');
   if (shopPlan.groupBy === 'supplier') {
     html += `<div class="shop-plan-hint">规则：按<strong>供应商 / 供应链</strong>分店，同厂同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分（店名取厂名简称）。</div>
     <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()">重新按供应商规划</button>
@@ -1658,10 +1704,10 @@ function buildShopCoverHtml(shop, opts) {
   return `<section class="sheet shop-cover">
     <div class="shop-cover-inner">
       <p class="shop-cover-brand">${brand} · Etsy Shop Plan</p>
-      <h1 class="shop-cover-title">${esc(shop.nameEn)}</h1>
-      <p class="shop-cover-sub">${esc(shop.nameZh)}</p>
+      <h1 class="shop-cover-title">${esc(displayShopNameEn(shop))}</h1>
+      <p class="shop-cover-sub">${esc((shop.themeEn && !hasChineseChars(shop.themeEn) ? shop.themeEn : '') || (shop.parts > 1 ? `Part ${shop.part}/${shop.parts}` : 'Etsy Shop'))}</p>
       <div class="shop-cover-meta">
-        <span>Theme / 品类：${esc(shop.themeZh || shop.craft || shop.nameZh)}${shop.materialZh ? ` · ${esc(shop.materialZh)}` : ''}</span>
+        <span>Theme：${esc((shop.themeEn && !hasChineseChars(shop.themeEn) ? shop.themeEn : 'Assortment') + (shop.materialEn ? (' · ' + shop.materialEn) : ''))}</span>
         <span>${shop.count} listings</span>
         <span>Cap ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}/shop</span>
         ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
@@ -1700,8 +1746,8 @@ function buildShopCatalogHtml(shopsOrId, opts) {
       const pageTotal = Math.ceil(items.length / perPage) || 1;
       sections.push(`<section class="sheet">
         <header class="sheet-head">
-          <strong>${esc(shop.nameEn)}</strong>
-          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.themeEn || shop.themeZh || shop.craft || '')}</span>
+          <strong>${esc(displayShopNameEn(shop))}</strong>
+          <span>${brand} · ${pageNo}/${pageTotal} · ${esc((shop.themeEn && !hasChineseChars(shop.themeEn) ? shop.themeEn : '') || (shop.materialEn || 'Shop'))}</span>
         </header>
         <div class="catalog-grid">${cards}</div>
       </section>`);
@@ -3984,14 +4030,20 @@ function renderEtsyShopStorefront(shop, pairs) {
   const listings = pairs.map(({ item, idx }, i) => renderEtsyListingCardHtml(item, idx, i + 1)).join('')
     || `<p class="etsy-empty">This shop has no listings yet.</p>`;
 
+  const shopTitleEn = displayShopNameEn(shop);
+  const metaBits = [];
+  if (shop.parts > 1 && shop.part) metaBits.push(`Part ${shop.part}/${shop.parts}`);
+  if (shop.themeEn && !hasChineseChars(shop.themeEn)) metaBits.push(shop.themeEn);
+  else if (shop.materialEn) metaBits.push(shop.materialEn);
+  else metaBits.push('Handmade');
   return `<section class="etsy-shop" data-shop-id="${esc(shop.id)}">
     <header class="etsy-shop-header">
       <div class="etsy-shop-identity">
-        <div class="etsy-shop-avatar" aria-hidden="true">${esc(shopInitials(shop.nameEn))}</div>
+        <div class="etsy-shop-avatar" aria-hidden="true">${esc(shopInitials(shopTitleEn))}</div>
         <div class="etsy-shop-id-text">
-          <h2 class="etsy-shop-name">${esc(shop.nameEn)}</h2>
+          <h2 class="etsy-shop-name">${esc(shopTitleEn)}</h2>
           <p class="etsy-shop-meta">
-            <span>${esc(shop.nameZh || shop.craft || 'Handmade')}</span>
+            <span>${esc(metaBits.join(' · '))}</span>
             <span class="etsy-dot">·</span>
             <span>★ 4.9 (${reviews})</span>
             <span class="etsy-dot">·</span>
@@ -5401,6 +5453,9 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     planEtsyShops,
     planSupplierShops,
     estimateSupplierShopSplits,
+    hasChineseChars,
+    englishBrandFromLabel,
+    displayShopNameEn,
     setCatalogViewMode,
     switchShop,
     rebuildShopPlan,
