@@ -267,11 +267,59 @@ const SHOP_MAX_PRODUCTS = 200;
 /* ---------- Toast ---------- */
 function toast(msg, type = '', ms = 2600) {
   const box = $cpro('toastBox');
+  if (!box) return;
   const el = document.createElement('div');
   el.className = 'toast ' + type;
   el.textContent = msg;
   box.appendChild(el);
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); }, ms);
+}
+
+/** Non-blocking background job pill — never covers the page like #loadingOverlay. */
+const bgJobs = new Map();
+function ensureBgJobBar() {
+  let el = document.getElementById('bgJobBar');
+  if (el) return el;
+  const host = document.getElementById('catalog-pro-root') || document.body;
+  el = document.createElement('div');
+  el.id = 'bgJobBar';
+  el.className = 'bg-job-bar';
+  el.hidden = true;
+  el.setAttribute('aria-live', 'polite');
+  host.appendChild(el);
+  return el;
+}
+function renderBgJobBar() {
+  const el = ensureBgJobBar();
+  const jobs = Array.from(bgJobs.values());
+  if (!jobs.length) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = jobs.map((j) => `
+    <div class="bg-job-card" data-job="${esc(j.id)}">
+      <div class="bg-job-spin" aria-hidden="true"></div>
+      <div class="bg-job-copy">
+        <strong>${esc(j.title)}</strong>
+        <span>${esc(j.detail || '处理中…')}</span>
+      </div>
+      <div class="bg-job-meter"><i style="width:${Math.max(0, Math.min(100, Number(j.pct) || 0))}%"></i></div>
+    </div>`).join('');
+}
+function showBgJob(id, { title, detail, pct } = {}) {
+  bgJobs.set(id, {
+    id,
+    title: title || '后台任务',
+    detail: detail || '',
+    pct: pct == null ? 0 : pct,
+  });
+  renderBgJobBar();
+}
+function hideBgJob(id) {
+  bgJobs.delete(id);
+  renderBgJobBar();
 }
 
 /* ---------- 转义 ---------- */
@@ -758,6 +806,7 @@ function regionStats(data, w, h, x0, y0, x1, y1) {
   const ya = Math.max(0, Math.floor(y0));
   const xb = Math.min(w, Math.ceil(x1));
   const yb = Math.min(h, Math.ceil(y1));
+  const step = 2; // subsample for speed on large catalogs
   let n = 0;
   let sum = 0;
   let sum2 = 0;
@@ -765,8 +814,8 @@ function regionStats(data, w, h, x0, y0, x1, y1) {
   let sat = 0;
   let brightHi = 0;
   let brightLo = 0;
-  for (let y = ya; y < yb; y += 1) {
-    for (let x = xa; x < xb; x += 1) {
+  for (let y = ya; y < yb; y += step) {
+    for (let x = xa; x < xb; x += step) {
       const i = (y * w + x) * 4;
       const r = data[i];
       const g = data[i + 1];
@@ -783,9 +832,9 @@ function regionStats(data, w, h, x0, y0, x1, y1) {
       if (yv > 220) brightHi += 1;
       if (yv < 40) brightLo += 1;
       n += 1;
-      if (x + 1 < xb && y + 1 < yb) {
-        const j = (y * w + x + 1) * 4;
-        const k = ((y + 1) * w + x) * 4;
+      if (x + step < xb && y + step < yb) {
+        const j = (y * w + x + step) * 4;
+        const k = ((y + step) * w + x) * 4;
         const y2 = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
         const y3 = 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2];
         if (Math.abs(yv - y2) > 28 || Math.abs(yv - y3) > 28) edge += 1;
@@ -806,16 +855,41 @@ function regionStats(data, w, h, x0, y0, x1, y1) {
   };
 }
 
-function scoreCornerForLogo(st) {
+/**
+ * Score a corner for watermark/logo — deliberately conservative.
+ * Busy product content (jewelry chains, stones on dark cloth) must NOT count as watermarks.
+ */
+function scoreCornerForLogo(st, center) {
   if (!st.n) return 0;
-  // Logos/watermarks: sharp edges + either high-contrast text OR semi-uniform stamp with edges.
+
+  // Product texture: colorful + high variance + lots of edges → treat as product, not stamp.
+  const productLike =
+    (st.satMean > 0.16 && st.std > 42 && st.edgeRate > 0.12)
+    || (st.std > 55 && st.edgeRate > 0.18);
+  if (productLike) return 0.02;
+
+  // Watermark/text stamp: bright or dark glyphs on a flatter patch, not full product detail.
+  const glyphStamp =
+    ((st.hiRate > 0.2 || st.loRate > 0.18) && st.edgeRate > 0.09 && st.edgeRate < 0.42 && st.std < 75)
+    || (st.edgeRate > 0.12 && st.edgeRate < 0.36 && st.satMean < 0.28 && st.std > 22 && st.std < 68);
+
   let score = 0;
-  if (st.edgeRate > 0.12) score += 0.35;
-  if (st.edgeRate > 0.2) score += 0.2;
-  if (st.std > 38 && st.edgeRate > 0.08) score += 0.2;
-  if (st.satMean > 0.22 && st.edgeRate > 0.1) score += 0.15; // colored brand marks
-  if ((st.hiRate > 0.25 || st.loRate > 0.2) && st.edgeRate > 0.1) score += 0.15; // white/black text stamps
-  if (st.std < 18 && st.edgeRate < 0.05) score -= 0.2; // flat background
+  if (glyphStamp) score += 0.42;
+  if (st.edgeRate > 0.16 && st.edgeRate < 0.38 && st.satMean < 0.25) score += 0.16;
+
+  if (center) {
+    const cEdge = center.edgeRate || 0;
+    const cSat = center.satMean || 0;
+    const cMean = center.mean || 0;
+    // Real corner logos are usually sharper / differently lit than the product body.
+    if (st.edgeRate > cEdge + 0.14 && st.satMean < 0.3) score += 0.14;
+    if (Math.abs(st.mean - cMean) > 48 && st.edgeRate > 0.1 && st.edgeRate < 0.4) score += 0.1;
+    // Same colorful texture as center → product extends into corner.
+    if (st.satMean > 0.15 && Math.abs(st.satMean - cSat) < 0.07 && st.std > 35) score -= 0.28;
+    if (st.edgeRate <= cEdge + 0.04) score -= 0.18;
+  }
+
+  if (st.std < 16 && st.edgeRate < 0.05) score -= 0.15; // empty flat bg
   return Math.max(0, Math.min(1, score));
 }
 
@@ -825,8 +899,8 @@ async function analyzeImageLogoWatermark(src) {
   if (!url) return { verdict: 'empty', score: 0, reason: '无图', corners: {} };
   try {
     const img = await loadImageForScan(url);
-    const tw = Math.min(360, img.naturalWidth || img.width || 0);
-    const th = Math.min(360, img.naturalHeight || img.height || 0);
+    const tw = Math.min(220, img.naturalWidth || img.width || 0);
+    const th = Math.min(220, img.naturalHeight || img.height || 0);
     if (tw < 24 || th < 24) return { verdict: 'unreadable', score: 0, reason: '图片过小', corners: {} };
     const canvas = document.createElement('canvas');
     canvas.width = tw;
@@ -839,39 +913,49 @@ async function analyzeImageLogoWatermark(src) {
     } catch (err) {
       return { verdict: 'unreadable', score: 0, reason: '跨域无法读像素', corners: {} };
     }
-    const cw = Math.floor(tw * 0.22);
-    const ch = Math.floor(th * 0.22);
+    // Smaller corners: logos sit in tips; large regions catch product jewelry and false-positive.
+    const cw = Math.floor(tw * 0.14);
+    const ch = Math.floor(th * 0.14);
     const corners = {
       tl: regionStats(data, tw, th, 0, 0, cw, ch),
       tr: regionStats(data, tw, th, tw - cw, 0, tw, ch),
       bl: regionStats(data, tw, th, 0, th - ch, cw, th),
       br: regionStats(data, tw, th, tw - cw, th - ch, tw, th),
     };
-    const center = regionStats(data, tw, th, tw * 0.3, th * 0.3, tw * 0.7, th * 0.7);
+    const center = regionStats(data, tw, th, tw * 0.28, th * 0.28, tw * 0.72, th * 0.72);
     const cornerScores = {
-      tl: scoreCornerForLogo(corners.tl),
-      tr: scoreCornerForLogo(corners.tr),
-      bl: scoreCornerForLogo(corners.bl),
-      br: scoreCornerForLogo(corners.br),
+      tl: scoreCornerForLogo(corners.tl, center),
+      tr: scoreCornerForLogo(corners.tr, center),
+      bl: scoreCornerForLogo(corners.bl, center),
+      br: scoreCornerForLogo(corners.br, center),
     };
     const ranked = Object.entries(cornerScores).sort((a, b) => b[1] - a[1]);
+    const bestKey = ranked[0][0];
     const best = ranked[0][1];
     const second = ranked[1][1];
+    const bestEdge = (corners[bestKey] && corners[bestKey].edgeRate) || 0;
     const centerEdge = center.edgeRate || 0;
-    // Prefer corners that are busier than the product center (typical watermark).
+    const hotCorners = ranked.filter(([, s]) => s >= 0.45).length;
+    // Product fills the frame → many corners look "busy"; that is not a watermark.
+    if (hotCorners >= 3) {
+      return { verdict: 'clean', score: best, reason: '四角均为产品细节（非水印）', corners: cornerScores };
+    }
+
     let score = best;
-    if (best > centerEdge + 0.05) score += 0.08;
-    if (second > 0.35) score += 0.08; // multi-corner stamps
+    if (bestEdge > centerEdge + 0.12) score += 0.05;
+    if (second >= 0.55 && second + 0.08 < best) score += 0.04; // second genuine stamp corner
     score = Math.max(0, Math.min(1, score));
 
     let verdict = 'clean';
     let reason = '四角干净';
-    if (score >= 0.55) {
+    // Higher bars to cut false positives on jewelry / dark-cloth product shots.
+    // Require the winning corner to be meaningfully busier than the product center.
+    if (score >= 0.72 && bestEdge > centerEdge + 0.1) {
       verdict = 'logo';
-      reason = `疑似角标/Logo（${ranked[0][0].toUpperCase()} ${(score * 100).toFixed(0)}%）`;
-    } else if (score >= 0.38) {
+      reason = `疑似角标/Logo（${bestKey.toUpperCase()} ${(score * 100).toFixed(0)}%）`;
+    } else if (score >= 0.58 && bestEdge > centerEdge + 0.12) {
       verdict = 'suspect';
-      reason = `可能有水印（${ranked[0][0].toUpperCase()} ${(score * 100).toFixed(0)}%）`;
+      reason = `可能有水印（${bestKey.toUpperCase()} ${(score * 100).toFixed(0)}%）`;
     }
     return { verdict, score, reason, corners: cornerScores };
   } catch (err) {
@@ -918,56 +1002,58 @@ function renderLogoScanPanel() {
 }
 
 async function scanLogoWatermarks() {
-  if (logoScanBusy) return toast('正在扫描，请稍候…', 'warn');
+  if (logoScanBusy) return toast('正在后台扫描，请稍候…', 'warn');
   if (!parsedItems.length) return toast('请先导入画册产品', 'warn');
   logoScanBusy = true;
-  const loading = $cpro('loadingOverlay');
-  const loadingText = $cpro('loadingText');
-  const loadingSub = $cpro('loadingSubText');
-  if (loading) loading.classList.add('show');
-  if (loadingText) loadingText.textContent = '正在扫描水印 / Logo…';
+  // Non-blocking: never cover the page with #loadingOverlay.
+  showBgJob('scan', {
+    title: '后台扫描水印 / Logo',
+    detail: `0 / ${parsedItems.length}`,
+    pct: 0,
+  });
   pushUndo('扫描水印/Logo');
+  toast('水印扫描已在后台运行，可继续浏览画册', 'ok', 2800);
 
-  const results = [];
-  const chunk = 6;
+  const results = new Array(parsedItems.length);
+  const total = parsedItems.length;
+  let done = 0;
+  const CONCURRENCY = 16;
   try {
-    for (let i = 0; i < parsedItems.length; i += chunk) {
-      const slice = parsedItems.slice(i, i + chunk);
-      if (loadingSub) {
-        loadingSub.textContent = `已分析 ${Math.min(i + slice.length, parsedItems.length)} / ${parsedItems.length}`;
+    await mapPool(parsedItems, CONCURRENCY, async (it, idx) => {
+      const analysis = await analyzeImageLogoWatermark(it.src);
+      it.logo_flag = analysis.verdict;
+      it.logo_score = Number(analysis.score.toFixed(3));
+      it.logo_reason = analysis.reason;
+      results[idx] = {
+        idx,
+        title: it.title || `商品 ${idx + 1}`,
+        verdict: analysis.verdict,
+        score: analysis.score,
+        reason: analysis.reason,
+        corners: analysis.corners,
+      };
+      done += 1;
+      if (done % 12 === 0 || done === total) {
+        showBgJob('scan', {
+          title: '后台扫描水印 / Logo',
+          detail: `${done} / ${total}`,
+          pct: Math.round((done / total) * 100),
+        });
+        await new Promise((r) => setTimeout(r, 0));
       }
-      const part = await Promise.all(
-        slice.map(async (it, j) => {
-          const idx = i + j;
-          const analysis = await analyzeImageLogoWatermark(it.src);
-          it.logo_flag = analysis.verdict;
-          it.logo_score = Number(analysis.score.toFixed(3));
-          it.logo_reason = analysis.reason;
-          return {
-            idx,
-            title: it.title || `商品 ${idx + 1}`,
-            verdict: analysis.verdict,
-            score: analysis.score,
-            reason: analysis.reason,
-            corners: analysis.corners,
-          };
-        }),
-      );
-      results.push(...part);
-      await new Promise((r) => setTimeout(r, 0));
-    }
-    logoScanResults = results;
+    });
+    logoScanResults = results.filter(Boolean);
     saveItems(true);
     renderLogoScanPanel();
     renderPages();
-    const flagged = results.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect').length;
+    const flagged = logoScanResults.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect').length;
     toast(`扫描完成：${flagged} 款疑似含水印/Logo`, flagged ? 'warn' : 'ok', 4000);
   } catch (err) {
     console.error(err);
     toast('扫描失败', 'err');
   } finally {
     logoScanBusy = false;
-    if (loading) loading.classList.remove('show');
+    hideBgJob('scan');
   }
 }
 
@@ -2151,6 +2237,112 @@ function renderItemCardHtml(item, idx, bg) {
         </div>`;
 }
 
+/** Etsy storefront listing card: square photo, title, sale price + strikethrough + % off. */
+function renderEtsyListingCardHtml(item, idx) {
+  const p = calcPricing(item, APP_CFG);
+  const sale = num(p.drop, 0) > 0 ? num(p.drop) : num(p.retail);
+  const was = num(p.msrp, 0) > sale ? num(p.msrp) : (num(p.retail, 0) > sale ? num(p.retail) : 0);
+  const offPct = was > 0 ? Math.max(1, Math.round((1 - sale / was) * 100)) : 0;
+  const img = item.src
+    ? `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.parentNode.classList.add('is-empty')">`
+    : '';
+  return `<article class="etsy-listing" onclick="openModal(${idx})" role="button" tabindex="0">
+    <div class="etsy-listing-media ${item.src ? '' : 'is-empty'}">
+      ${img || '<span class="etsy-listing-empty">No image</span>'}
+      <button type="button" class="etsy-fav" aria-label="Favorite" onclick="event.stopPropagation()">♡</button>
+      <button type="button" class="etsy-listing-del" onclick="deleteItem(event, ${idx})" aria-label="Delete">×</button>
+    </div>
+    <h3 class="etsy-listing-title">${esc(item.title) || 'Untitled'}</h3>
+    <div class="etsy-listing-price">
+      <span class="etsy-sale">$${fmt(sale)}</span>
+      ${was ? `<span class="etsy-was">$${fmt(was)}</span>` : ''}
+      ${offPct ? `<span class="etsy-off">(${offPct}% off)</span>` : ''}
+    </div>
+  </article>`;
+}
+
+function shopInitials(name) {
+  const parts = String(name || 'Shop').trim().split(/[\s_-]+/).filter(Boolean);
+  const a = (parts[0] || 'S').charAt(0);
+  const b = (parts[1] || parts[0] || 'H').charAt(0);
+  return (a + b).toUpperCase();
+}
+
+function renderEtsyShopStorefront(shop, pairs) {
+  const count = pairs.length;
+  const sales = Math.max(120, count * 7);
+  const admirers = Math.max(40, Math.round(count * 2.4));
+  const reviews = Math.max(20, Math.round(count * 1.8));
+  const cats = new Map();
+  pairs.forEach(({ item }) => {
+    const key = item.categoryL2 || item.categoryL1 || 'All items';
+    cats.set(key, (cats.get(key) || 0) + 1);
+  });
+  const catRows = [`<button type="button" class="etsy-cat is-active"><span>All</span><em>${count}</em></button>`]
+    .concat(
+      Array.from(cats.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 14)
+        .map(([name, n]) => `<button type="button" class="etsy-cat"><span>${esc(name)}</span><em>${n}</em></button>`),
+    )
+    .join('');
+
+  const listings = pairs.map(({ item, idx }) => renderEtsyListingCardHtml(item, idx)).join('')
+    || `<p class="etsy-empty">This shop has no listings yet.</p>`;
+
+  return `<section class="etsy-shop" data-shop-id="${esc(shop.id)}">
+    <header class="etsy-shop-header">
+      <div class="etsy-shop-identity">
+        <div class="etsy-shop-avatar" aria-hidden="true">${esc(shopInitials(shop.nameEn))}</div>
+        <div class="etsy-shop-id-text">
+          <h2 class="etsy-shop-name">${esc(shop.nameEn)}</h2>
+          <p class="etsy-shop-meta">
+            <span>${esc(shop.nameZh || shop.craft || 'Handmade')}</span>
+            <span class="etsy-dot">·</span>
+            <span>★ 4.9 (${reviews})</span>
+            <span class="etsy-dot">·</span>
+            <span>${sales >= 1000 ? (sales / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : sales} sales</span>
+            <span class="etsy-dot">·</span>
+            <span>2 years on Etsy</span>
+          </p>
+        </div>
+      </div>
+      <div class="etsy-shop-actions">
+        <button type="button" class="etsy-outline-btn" onclick="event.preventDefault()">Contact</button>
+        <button type="button" class="etsy-outline-btn" onclick="event.preventDefault()">Follow</button>
+      </div>
+    </header>
+    <nav class="etsy-shop-tabs" aria-label="Shop sections">
+      <button type="button" class="is-active">Items</button>
+      <button type="button" disabled>Reviews</button>
+      <button type="button" disabled>About</button>
+      <button type="button" disabled>Shop Policies</button>
+      <label class="etsy-shop-search">
+        <span class="sr-only">Search</span>
+        <input type="search" placeholder="Search all ${count} items" value="${esc(($cpro('searchInput')?.value || '').trim())}"
+          onkeydown="if(event.key==='Enter'){const s=$cpro('searchInput'); if(s){s.value=this.value; renderPages();}}">
+      </label>
+    </nav>
+    <div class="etsy-shop-body">
+      <aside class="etsy-shop-aside">
+        <div class="etsy-cat-list">${catRows}</div>
+        <button type="button" class="etsy-contact-owner" onclick="event.preventDefault()">Contact shop owner</button>
+        <p class="etsy-aside-stats">${sales} Sales · ${admirers} Admirers</p>
+      </aside>
+      <div class="etsy-shop-main">
+        <div class="etsy-shop-main-head">
+          <h3>All items</h3>
+          <div class="etsy-shop-filters">
+            <span>Price: Any price</span>
+            <span>Sort: Relevance</span>
+          </div>
+        </div>
+        <div class="etsy-listing-grid">${listings}</div>
+      </div>
+    </div>
+  </section>`;
+}
+
 function renderPages() {
   const bg = SETTINGS.bgStyle || 'bg-gray';
   const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
@@ -2166,16 +2358,21 @@ function renderPages() {
 
   const PER_PAGE = printRows * printCols;
 
-  // Shop-plan preview: cover + paginated cards per shop.
+  // Shop-plan preview: Etsy-style storefront (header + sidebar cats + listing grid).
   if (catalogViewMode === 'shops') {
     if (!shopPlan.shops.length) rebuildShopPlan();
     const shops = currentShopId === 'all'
-      ? shopPlan.shops
+      ? shopPlan.shops.slice(0, 1) // overview: show first shop storefront; pick others from left rail
       : [getShopById(currentShopId)].filter(Boolean);
     let html = '';
-    if (!shops.length) {
+    if (!shopPlan.shops.length) {
       html = `<div class="page"><div style="text-align:center;padding:50px;color:#888;">还没有店铺规划，请点「店铺规划」</div></div>`;
+    } else if (!shops.length) {
+      html = `<div class="page"><div style="text-align:center;padding:50px;color:#888;">请选择左侧店铺</div></div>`;
     } else {
+      if (currentShopId === 'all' && shopPlan.shops.length > 1) {
+        html += `<p class="etsy-all-hint">共 ${shopPlan.shops.length} 个店铺 · 当前预览第 1 店，点左侧切换</p>`;
+      }
       shops.forEach((shop) => {
         let pairs = shop.itemIndexes
           ? shop.itemIndexes.map((idx) => ({ item: parsedItems[idx], idx })).filter((x) => x.item)
@@ -2187,24 +2384,7 @@ function renderPages() {
             return hay.includes(search);
           });
         }
-        html += `<div class="page shop-cover-page">
-          <div class="shop-cover-screen">
-            <p class="shop-cover-brand">${esc(SETTINGS.compName || 'JURESO')} · Etsy Shop Plan</p>
-            <h2 class="shop-cover-title">${esc(shop.nameEn)}</h2>
-            <p class="shop-cover-sub">${esc(shop.nameZh)} · ${pairs.length} listings · craft ${esc(shop.craft)}</p>
-            <div class="shop-cover-thumbs">${pairs.slice(0, 8).map(({ item }) => (
-              item.src
-                ? `<div class="shop-cover-thumb"><img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer"></div>`
-                : `<div class="shop-cover-thumb empty"></div>`
-            )).join('')}</div>
-          </div>
-        </div>`;
-        for (let i = 0; i < pairs.length; i += PER_PAGE) {
-          const chunk = pairs.slice(i, i + PER_PAGE);
-          html += `<div class="page"><div class="shop-page-head"><strong>${esc(shop.nameEn)}</strong><span>${i + 1}-${Math.min(i + PER_PAGE, pairs.length)} / ${pairs.length}</span></div><div class="catalog-grid">`;
-          chunk.forEach(({ item, idx }) => { html += renderItemCardHtml(item, idx, bg); });
-          html += `</div></div>`;
-        }
+        html += renderEtsyShopStorefront(shop, pairs);
       });
     }
     previewEl.innerHTML = html;
@@ -2550,48 +2730,67 @@ async function fetchTranslationBatch(texts) {
   });
   if (!unique.length) return;
 
-  const BATCH = 12;
+  const BATCH = 20;
   const chunks = [];
   for (let i = 0; i < unique.length; i += BATCH) chunks.push(unique.slice(i, i + BATCH));
 
-  await mapPool(chunks, 6, async (chunk) => {
+  let finished = 0;
+  await mapPool(chunks, 8, async (chunk) => {
     // Prefer one network call per chunk when titles are short enough.
     const joined = chunk.join(TRANSLATE_SEP);
-    if (joined.length <= 1800) {
+    if (joined.length <= 2200) {
       const packed = await fetchTranslation(joined);
       if (packed && packed.includes('⟦T⟧')) {
         const parts = packed.split(/\s*⟦T⟧\s*/);
         if (parts.length === chunk.length) {
           chunk.forEach((src, i) => translateCache.set(src, capitalizeTranslated(parts[i]) || src));
+          finished += chunk.length;
+          showBgJob('translate', {
+            title: '后台翻译标题',
+            detail: `${finished} / ${unique.length}`,
+            pct: Math.round((finished / Math.max(1, unique.length)) * 100),
+          });
           return;
         }
       }
     }
     // Fallback: translate each title in the chunk with higher fan-out.
-    await mapPool(chunk, 4, async (src) => {
+    await mapPool(chunk, 6, async (src) => {
       if (translateCache.has(src)) return;
       const t = await fetchTranslation(src);
       if (t) translateCache.set(src, t);
+      finished += 1;
+      if (finished % 8 === 0 || finished >= unique.length) {
+        showBgJob('translate', {
+          title: '后台翻译标题',
+          detail: `${Math.min(finished, unique.length)} / ${unique.length}`,
+          pct: Math.round((Math.min(finished, unique.length) / Math.max(1, unique.length)) * 100),
+        });
+      }
     });
   });
 }
 
+let translateBusy = false;
 async function autoTranslateItems(items) {
   const need = (items || []).filter((i) => /[\u4e00-\u9fa5]/.test(i.title));
   if (!need.length) return;
+  if (translateBusy) return toast('翻译正在后台运行…', 'warn');
+  translateBusy = true;
 
-  const loader = $cpro('loadingOverlay');
-  const loadingText = $cpro('loadingText');
-  const subText = $cpro('loadingSubText');
-  loader.classList.add('show');
-  loadingText.textContent = `正在翻译标题（0/${need.length}）`;
-  subText.textContent = '批量请求中…';
+  // Non-blocking pill — do not use full-page overlay.
+  showBgJob('translate', {
+    title: '后台翻译标题',
+    detail: `0 / ${need.length}`,
+    pct: 0,
+  });
+  toast('标题翻译已在后台运行，可继续操作画册', 'ok', 2600);
 
   let ok = 0;
   let fail = 0;
   try {
     await fetchTranslationBatch(need.map((i) => i.title));
-    need.forEach((item, idx) => {
+    need.forEach((item) => {
       const cached = translateCache.get(String(item.title || '').trim());
       if (cached && cached !== item.title) {
         item.title = cached;
@@ -2599,13 +2798,15 @@ async function autoTranslateItems(items) {
       } else {
         fail += 1;
       }
-      if (idx % 40 === 0) {
-        loadingText.textContent = `正在应用译文（${idx + 1}/${need.length}）`;
-        subText.textContent = `成功 ${ok} · 待确认 ${fail}`;
-      }
+    });
+    showBgJob('translate', {
+      title: '后台翻译标题',
+      detail: `写入 ${ok} 条`,
+      pct: 100,
     });
   } finally {
-    loader.classList.remove('show');
+    translateBusy = false;
+    hideBgJob('translate');
   }
 
   saveItems(true);
