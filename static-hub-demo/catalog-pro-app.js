@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">Catalog Pro</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 类目</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"window.print()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span>📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">Catalog Pro</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 类目</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span>📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -1663,21 +1663,23 @@ function exportJSON() {
   toast('存档已导出', 'ok');
 }
 
-/** 导出画册：纯静态，无 CDN 依赖，可离线打开 */
-function saveAsHTML() {
-  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+/** Shared catalog sheet builder: paginated A4 pages for HTML export + print/PDF. */
+function getPrintLayout() {
+  let printRows = parseInt(SETTINGS.printRows, 10) || 3;
+  let printCols = parseInt(SETTINGS.printCols, 10) || 4;
+  printRows = Math.min(Math.max(printRows, 1), 6);
+  printCols = Math.min(Math.max(printCols, 1), 6);
+  return { printRows, printCols, perPage: printRows * printCols };
+}
 
-  const exportItems = parsedItems;
-  const cols = Math.min(Math.max(parseInt(SETTINGS.printCols, 10) || 4, 1), 6);
-  const bg = SETTINGS.bgStyle || 'bg-gray';
-  const zoom = num(SETTINGS.imgZoom, 1);
-
-  const cards = exportItems.map(it => {
-    const p = calcPricing(it, APP_CFG);
-    const imgHtml = it.src
-      ? `<img src="${esc(it.src)}" loading="lazy" referrerpolicy="no-referrer">`
-      : `<div class="no-img">暂无图片</div>`;
-    return `<div class="card">
+function buildCatalogCardHtml(it, opts) {
+  opts = opts || {};
+  const bg = opts.bg || SETTINGS.bgStyle || 'bg-gray';
+  const p = calcPricing(it, APP_CFG);
+  const imgHtml = it.src
+    ? `<img src="${esc(it.src)}" loading="lazy" referrerpolicy="no-referrer">`
+    : `<div class="no-img">暂无图片</div>`;
+  return `<div class="card">
       <div class="img-box ${bg}">${imgHtml}</div>
       <h3>${esc(it.title)}</h3>
       <div class="price-list">
@@ -1686,39 +1688,128 @@ function saveAsHTML() {
         <div class="price-line msrp"><span class="price-label">MSRP</span><strong>$${fmt(p.msrp)}</strong></div>
       </div>
     </div>`;
-  }).join('');
+}
 
-  const styleBlock = document.querySelector('style').textContent;
+function buildPaginatedCatalogHtml(items, opts) {
+  opts = opts || {};
+  const { printCols, perPage } = getPrintLayout();
+  const bg = SETTINGS.bgStyle || 'bg-gray';
+  const zoom = num(SETTINGS.imgZoom, 1);
+  const title = esc(SETTINGS.compName || 'Catalog');
+  const pages = [];
+  for (let i = 0; i < items.length; i += perPage) {
+    const chunk = items.slice(i, i + perPage);
+    const cards = chunk.map((it) => buildCatalogCardHtml(it, { bg })).join('');
+    const pageNo = Math.floor(i / perPage) + 1;
+    const pageTotal = Math.ceil(items.length / perPage) || 1;
+    pages.push(`<section class="sheet">
+      <header class="sheet-head"><strong>${title}</strong><span>${pageNo} / ${pageTotal}</span></header>
+      <div class="catalog-grid">${cards}</div>
+    </section>`);
+  }
 
-  const html = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${esc(SETTINGS.compName || 'Catalog')} — Product Catalog</title>
-<style>${styleBlock}
-body { overflow: auto; height: auto; display: block; }
-.catalog-wrap { padding: 24px 20px; max-width: 1400px; margin: 0 auto; }
-.catalog-grid { display: grid; grid-template-columns: repeat(${cols}, minmax(0,1fr)); gap: 14px; }
-.card { cursor: default; }
-.card:hover { transform: none; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-.delete-btn, .badge, .card-profit { display: none !important; }
-:root { --img-zoom: ${zoom}; }
-@media print { .catalog-grid { grid-template-columns: repeat(${cols}, 1fr); } }
+<title>${title} — Product Catalog</title>
+<style>
+  :root { --img-zoom: ${zoom}; --cols: ${printCols}; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #222;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 100%; padding: 10mm 8mm 8mm; page-break-after: always; break-after: page; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: baseline;
+    margin: 0 0 6mm; padding-bottom: 3mm; border-bottom: 1px solid #ddd; font-size: 12px; color: #555; }
+  .sheet-head strong { font-size: 14px; color: #111; }
+  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr)); gap: 3.5mm; }
+  .card { border: 1px solid #ddd; border-radius: 4px; padding: 4px; background: #fff;
+    display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+  .img-box { height: 38mm; display: flex; align-items: center; justify-content: center; padding: 2px; margin-bottom: 3px; overflow: hidden; border-radius: 4px; }
+  .img-box.bg-white { background: #fff; }
+  .img-box.bg-gray { background: #f5f5f5; }
+  .img-box.bg-blue { background: #e3ecf5; }
+  .img-box.bg-beige { background: #fdfbf7; }
+  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
+  .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .no-img { color: #aaa; font-size: 11px; border: 1px dashed #ccc; padding: 8px; border-radius: 4px; }
+  .card h3 { margin: 0 0 3px; font-size: 9.5px; line-height: 1.25; height: 24px; overflow: hidden; font-weight: 600; }
+  .price-list { display: flex; flex-direction: column; gap: 1px; background: #f9f9f9; padding: 4px; border-radius: 4px; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: 8.5px; gap: 3px; }
+  .price-label { color: #666; }
+  .price-line strong { font-size: 10px; font-weight: 800; }
+  .price-line.dropship strong { color: #d93025; }
+  .price-line.etsy strong { color: #1976d2; }
+  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: 8.5px; font-weight: 500; }
+  @page { size: A4 portrait; margin: 0; }
+  @media print {
+    html, body { width: 210mm; background: #fff; }
+    .sheet { min-height: 297mm; padding: 10mm 8mm 8mm; margin: 0; }
+  }
+  @media screen {
+    body { background: #e8eaed; padding: 16px; }
+    .sheet { max-width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: #fff;
+      box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+  }
 </style>
 </head>
 <body>
-<div class="catalog-wrap"><div class="catalog-grid">${cards}</div></div>
+${pages.join('\n') || '<section class="sheet"><p>暂无产品</p></section>'}
+${opts.autoPrint ? `<script>
+  window.addEventListener('load', function () {
+    setTimeout(function () { window.focus(); window.print(); }, 250);
+  });
+<\/script>` : ''}
 </body>
 </html>`;
+}
 
+/** 导出画册：分页静态 HTML，可离线打开并打印为多页 PDF */
+function saveAsHTML() {
+  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+
+  const html = buildPaginatedCatalogHtml(parsedItems, { autoPrint: false });
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `Catalog_${new Date().toISOString().slice(0,10)}.html`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  toast(`画册已导出（${exportItems.length} 款，可离线打开）`, 'ok', 4000);
+  const pages = Math.ceil(parsedItems.length / getPrintLayout().perPage) || 1;
+  toast(`画册已导出（${parsedItems.length} 款 / ${pages} 页，可离线打开并打印 PDF）`, 'ok', 4000);
+}
+
+/** 打印/PDF：打开独立分页文档，避免 Hub 布局把内容裁成 1 页 */
+function printCatalog() {
+  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+
+  const filtered = [];
+  const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
+  parsedItems.forEach((item) => {
+    if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
+    if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
+    if (search) {
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc].join(' ').toLowerCase();
+      if (!hay.includes(search)) return;
+    }
+    filtered.push(item);
+  });
+  if (!filtered.length) return toast('当前筛选下没有可打印的产品', 'warn');
+
+  const html = buildPaginatedCatalogHtml(filtered, { autoPrint: true });
+  const w = window.open('', '_blank');
+  if (!w) {
+    toast('浏览器拦截了弹窗，请允许后重试，或改用「导出画册」再打印', 'warn', 5000);
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  const pages = Math.ceil(filtered.length / getPrintLayout().perPage) || 1;
+  toast(`已打开打印预览（${filtered.length} 款 / ${pages} 页）`, 'ok', 3000);
 }
 
 function hardReset() {
@@ -2069,6 +2160,10 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     parseExcelFile,
     parsePrice,
     parseWeight,
+    printCatalog,
+    buildPaginatedCatalogHtml,
+    buildCatalogCardHtml,
+    getPrintLayout,
     pushUndo,
     renameMainCategory,
     renameSubCategory,

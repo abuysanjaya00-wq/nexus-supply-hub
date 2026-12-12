@@ -272,15 +272,20 @@
   #catalog-pro-root .btn-etsy { background: #F1641E; color: white; text-decoration: none; display: flex;
     justify-content: center; align-items: center; gap: 5px; }
 
-  /* ================= 打印 ================= */
+  /* ================= 打印（页面内 fallback；主路径为 printCatalog 独立窗口） ================= */
   @page { size: A4 portrait; margin: 8mm; }
   @media print {
-    #catalog-pro-root { display: block; height: auto; overflow: visible; background: #fff; }
-    #catalog-pro-root .toolbar, #catalog-pro-root .paste-zone, #catalog-pro-root .modal-overlay, #catalog-pro-root #loadingOverlay, #catalog-pro-root .delete-btn, #catalog-pro-root .sidebar, #catalog-pro-root .cat-edit-bar, #catalog-pro-root .mobile-drawer-btn, #catalog-pro-root .drawer-mask { display: none !important; }
-    #catalog-pro-root .app-container { display: block !important; overflow: visible !important; height: auto !important; }
-    #catalog-pro-root .main-content { display: block !important; overflow: visible !important; height: auto !important; }
-    #catalog-pro-root .preview-container { display: block !important; padding: 0 !important; }
-    #catalog-pro-root .page { width: 100%; height: auto; padding: 0; margin: 0 0 6mm; page-break-after: always; break-after: page; }
+    html, body, #root, .app, .main, .view, .catalog-pro-host, #catalog-pro-root {
+      height: auto !important; max-height: none !important; overflow: visible !important;
+      position: static !important; background: #fff !important;
+    }
+    #catalog-pro-root { display: block !important; width: 100% !important; }
+    #catalog-pro-root .toolbar, #catalog-pro-root .paste-zone, #catalog-pro-root .modal-overlay, #catalog-pro-root #loadingOverlay, #catalog-pro-root .delete-btn, #catalog-pro-root .sidebar, #catalog-pro-root .cat-edit-bar, #catalog-pro-root .mobile-drawer-btn, #catalog-pro-root .drawer-mask, #catalog-pro-root #toastBox { display: none !important; }
+    #catalog-pro-root .app-container { display: block !important; overflow: visible !important; height: auto !important; max-height: none !important; }
+    #catalog-pro-root .main-content { display: block !important; overflow: visible !important; height: auto !important; max-height: none !important; }
+    #catalog-pro-root .preview-container { display: block !important; padding: 0 !important; height: auto !important; overflow: visible !important; }
+    #catalog-pro-root .page { width: 100%; height: auto !important; min-height: 0; padding: 0; margin: 0;
+      page-break-after: always; break-after: page; break-inside: avoid; }
     #catalog-pro-root .page:last-child { page-break-after: auto; break-after: auto; margin-bottom: 0; }
     #catalog-pro-root .catalog-grid { display: grid; gap: 3mm; grid-template-columns: repeat(var(--cols,4), 1fr); }
     #catalog-pro-root .card { border: 1px solid #ddd; border-radius: 4px; padding: 4px; box-shadow: none !important;
