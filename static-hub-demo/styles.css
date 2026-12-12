@@ -297,6 +297,24 @@ th, td {
 }
 th { color: var(--muted); font-size: 0.74rem; font-weight: 700; }
 
+.supply-thumb-cell {
+  width: 3.4rem;
+  vertical-align: middle;
+}
+.supply-thumb {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: 0.45rem;
+  border: 1px solid var(--line);
+  background: rgba(20, 32, 28, 0.04);
+}
+.supply-thumb--empty {
+  background:
+    linear-gradient(135deg, rgba(20, 32, 28, 0.06), rgba(20, 32, 28, 0.12));
+}
+
 .badge {
   display: inline-block;
   padding: 0.12rem 0.45rem;

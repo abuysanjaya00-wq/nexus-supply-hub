@@ -403,6 +403,100 @@
     return "待核实";
   }
 
+  function cellText(v) {
+    if (v == null) return "";
+    return String(v).trim();
+  }
+
+  function parsePriceCell(raw) {
+    if (raw == null || raw === "") return 0;
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+    const m = String(raw).replace(/[¥$￥,，\s]/g, "").match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : 0;
+  }
+
+  function extractImgUrl(raw) {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (!s) return "";
+    if (/^data:image\//i.test(s)) return s;
+    const m = s.match(/https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|gif|avif|bmp)(?:\?[^\s"'<>]*)?/i);
+    if (m) return m[0];
+    const m2 = s.match(/https?:\/\/[^\s"'<>]+/i);
+    return m2 ? m2[0] : "";
+  }
+
+  function supplyThumbHtml(src) {
+    if (!src) {
+      return `<span class="supply-thumb supply-thumb--empty" title="无图片" aria-hidden="true"></span>`;
+    }
+    return `<img class="supply-thumb" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+  }
+
+  /** Map a 2D sheet/matrix into supply rows. Shared by paste/CSV and xlsx. */
+  function rowsFromMatrix(matrix, opts = {}) {
+    const lines = (matrix || [])
+      .map((row) => (Array.isArray(row) ? row : [row]).map(cellText))
+      .filter((cols) => cols.some((c) => c));
+    if (!lines.length) return [];
+    const header = lines[0].map((h) => h.toLowerCase());
+    const hasHeader = header.some((h) =>
+      /title|名称|产品|name|价格|price|商品|品名|标题|代发|拿货|进价|图片|image/.test(h),
+    );
+    const dataRows = hasHeader ? lines.slice(1) : lines;
+    const idx = (patterns, fallback) => {
+      for (const pat of patterns) {
+        const i = header.findIndex((h) => (pat instanceof RegExp ? pat.test(h) : h.includes(pat)));
+        if (i >= 0) return i;
+      }
+      return fallback;
+    };
+    const titleI = hasHeader
+      ? idx([/商品标题|产品标题|标题|品名/, /名称/, /\btitle\b/, /product\s*name/, /\bname\b/], 0)
+      : 0;
+    const priceI = hasHeader
+      ? idx([/代发价|拿货价|成本价|进价|批发价/, /价格|售价|单价/, /\bprice\b/, /\bcost\b/], 1)
+      : 1;
+    const catI = hasHeader ? idx([/一级类目|二级类目|类目|分类/, /category/], 2) : 2;
+    const shopI = hasHeader ? idx([/店铺|供应商|厂家/, /\bshop\b/, /supplier|vendor/], 3) : 3;
+    const craftI = hasHeader ? idx([/工艺/, /\bcraft\b/], 4) : 4;
+    const offerI = hasHeader ? idx([/货号|商品id|产品id/, /\boffer/, /\bsku\b/], -1) : -1;
+    const salesI = hasHeader ? idx([/销量/, /\bsales\b/, /\bsold\b/], -1) : -1;
+    const tagsI = hasHeader ? idx([/标签/, /\btags?\b/], -1) : -1;
+    const imgI = hasHeader
+      ? idx([/图片地址|图片链接|主图|图片/, /\bimage\b/, /\bpic(?:ture)?\b/, /\bphoto\b/, /\bimg\b/], -1)
+      : -1;
+    const imagesByExcelRow = opts.imagesByExcelRow || {};
+    return dataRows.map((cols, i) => {
+      const title = cols[titleI] || "";
+      const price = parsePriceCell(cols[priceI]);
+      const category = cols[catI] || "";
+      const shop = cols[shopI] || "";
+      const craft = cols[craftI] || "";
+      const offer = offerI >= 0 ? cols[offerI] : "";
+      const sales = salesI >= 0 ? Number(cols[salesI]) || 0 : 0;
+      const tags = tagsI >= 0 ? cols[tagsI] : "";
+      const excelRow = hasHeader ? i + 1 : i;
+      const image = extractImgUrl(imgI >= 0 ? cols[imgI] : "") || imagesByExcelRow[excelRow] || "";
+      return {
+        id: uid("row"),
+        title: title || `未命名 ${i + 1}`,
+        price,
+        source_category: category,
+        shop: shop || "未填店铺",
+        craft: craft || "未标注",
+        offer_id: offer || `IMP-${i + 1}`,
+        sales,
+        tags,
+        image,
+        l1: "",
+        l2: "",
+        l3: guessL3(title, category),
+        fit: fitOf(title, category),
+      };
+    });
+  }
+
   function parseTable(text) {
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!lines.length) return [];
@@ -411,36 +505,110 @@
       if (line.includes(",")) return line.split(",");
       return [line];
     };
-    const header = split(lines[0]).map((h) => h.trim().toLowerCase());
-    const hasHeader = header.some((h) => /title|名称|产品|name|价格|price/.test(h));
-    const rows = hasHeader ? lines.slice(1) : lines;
-    const idx = (names, fallback) => {
-      const i = header.findIndex((h) => names.some((n) => h.includes(n)));
-      return i >= 0 ? i : fallback;
-    };
-    return rows.map((line, i) => {
-      const cols = split(line).map((c) => (c ?? "").trim());
-      const title = hasHeader ? cols[idx(["title", "名称", "产品", "name"], 0)] || "" : cols[0] || "";
-      const price = hasHeader ? cols[idx(["price", "价格", "批发"], 1)] || "" : cols[1] || "";
-      const category = hasHeader ? cols[idx(["category", "类目", "分类"], 2)] || "" : cols[2] || "";
-      const shop = hasHeader ? cols[idx(["shop", "店铺", "供应商"], 3)] || "" : cols[3] || "";
-      const craft = hasHeader ? cols[idx(["craft", "工艺"], 4)] || "" : cols[4] || "";
-      return {
-        id: uid("row"),
-        title: title || `未命名 ${i + 1}`,
-        price: Number(price) || 0,
-        source_category: category,
-        shop: shop || "未填店铺",
-        craft: craft || "未标注",
-        offer_id: `IMP-${i + 1}`,
-        sales: 0,
-        tags: "",
-        l1: "",
-        l2: "",
-        l3: guessL3(title, category),
-        fit: fitOf(title, category),
-      };
+    return rowsFromMatrix(lines.map(split));
+  }
+
+  async function loadXlsxEmbeddedImages(buf) {
+    const empty = { imgs: [], anchorMap: {} };
+    if (typeof JSZip === "undefined") return empty;
+    let zip;
+    try {
+      zip = await JSZip.loadAsync(buf);
+    } catch {
+      return empty;
+    }
+    const tasks = [];
+    zip.forEach((p, entry) => {
+      if (p.startsWith("xl/media/") && !entry.dir && /\.(png|jpe?g|webp|gif|bmp)$/i.test(p)) {
+        tasks.push(
+          entry.async("base64").then((b64) => {
+            const ext = p.split(".").pop().toLowerCase();
+            const mime = ext === "jpg" ? "jpeg" : ext;
+            return { data: `data:image/${mime};base64,${b64}` };
+          }),
+        );
+      }
     });
+    const imgs = await Promise.all(tasks);
+    const anchorMap = {};
+    try {
+      const wbXml = (await zip.file("xl/workbook.xml")?.async("string")) || "";
+      const relXml = (await zip.file("xl/_rels/workbook.xml.rels")?.async("string")) || "";
+      const rels = {};
+      (relXml.match(/<Relationship[^>]*>/g) || []).forEach((r) => {
+        const id = (r.match(/Id="([^"]+)"/) || [])[1];
+        const tgt = (r.match(/Target="([^"]+)"/) || [])[1];
+        if (id && tgt) rels[id] = tgt.replace(/^\/?(xl\/)?/, "");
+      });
+      const sheetEntries = [];
+      (wbXml.match(/<sheet[^>]*>/g) || []).forEach((s, idx) => {
+        const rid = (s.match(/r:id="([^"]+)"/) || [])[1];
+        if (rid && rels[rid]) sheetEntries.push({ idx, path: `xl/${rels[rid]}` });
+      });
+      let imgCursor = 0;
+      for (const se of sheetEntries) {
+        const sheetPath = se.path.replace(/^xl\//, "");
+        const sheetXml = (await zip.file(`xl/${sheetPath}`)?.async("string")) || "";
+        const drawRid = (sheetXml.match(/<drawing[^>]*r:id="([^"]+)"/) || [])[1];
+        if (!drawRid) continue;
+        const sheetRelsPath = `xl/worksheets/_rels/${sheetPath.split("/").pop()}.rels`;
+        const sheetRels = (await zip.file(sheetRelsPath)?.async("string")) || "";
+        const drawTarget =
+          (sheetRels.match(new RegExp(`Id="${drawRid}"[^>]*Target="([^"]+)"`)) || [])[1]
+          || (sheetRels.match(new RegExp(`Target="([^"]+)"[^>]*Id="${drawRid}"`)) || [])[1];
+        if (!drawTarget) continue;
+        const drawPath = `xl/${drawTarget.replace(/^\/?(xl\/)?/, "").replace(/^\.\.\//, "")}`;
+        const drawXml = (await zip.file(drawPath)?.async("string")) || "";
+        const anchors =
+          drawXml.match(/<(?:twoCellAnchor|oneCellAnchor|absoluteAnchor)[\s\S]*?<\/(?:twoCellAnchor|oneCellAnchor|absoluteAnchor)>/g)
+          || [];
+        anchorMap[se.idx] = anchorMap[se.idx] || {};
+        anchors.forEach((a) => {
+          const rowM = a.match(/<xdr:from>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/);
+          if (!rowM) {
+            imgCursor += 1;
+            return;
+          }
+          const rowIdx = Number(rowM[1]);
+          if (imgs[imgCursor]) {
+            anchorMap[se.idx][rowIdx] = imgs[imgCursor].data;
+            imgCursor += 1;
+          }
+        });
+      }
+    } catch (err) {
+      console.warn("解析 xlsx 图片锚点失败", err);
+    }
+    return { imgs, anchorMap };
+  }
+
+  async function parseXlsxBuffer(buf) {
+    if (typeof XLSX === "undefined") {
+      throw new Error("缺少 XLSX 库，无法读取表格");
+    }
+    const wb = XLSX.read(buf, { type: "array", cellDates: true });
+    const { imgs, anchorMap } = await loadXlsxEmbeddedImages(buf);
+    const out = [];
+    wb.SheetNames.forEach((name, sheetIdx) => {
+      const sheet = wb.Sheets[name];
+      if (!sheet) return;
+      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+      out.push(...rowsFromMatrix(matrix, { imagesByExcelRow: anchorMap[sheetIdx] || {} }));
+    });
+    const hasAnchor = Object.keys(anchorMap).some((k) => Object.keys(anchorMap[k] || {}).length);
+    if (!hasAnchor && imgs.length) {
+      let k = 0;
+      out.forEach((row) => {
+        if (!row.image && k < imgs.length) row.image = imgs[k++].data;
+      });
+    }
+    return out;
+  }
+
+  function isSpreadsheetFile(file) {
+    const name = String(file?.name || "").toLowerCase();
+    return /\.(xlsx|xls|xlsm)$/.test(name)
+      || /spreadsheet|excel|sheet/.test(String(file?.type || "").toLowerCase());
   }
 
   function guessL3(title, category) {
@@ -820,6 +988,7 @@
     const rows = filtered
       .map(
         (p) => `<tr>
+          <td class="supply-thumb-cell">${supplyThumbHtml(p.image)}</td>
           <td>${esc(p.title)}<div class="meta">${esc(p.offer_id)} · ${esc(p.shop)}</div></td>
           <td>${esc(p.l3 || "未归类")}</td>
           <td>${esc(p.craft)}</td>
@@ -834,13 +1003,14 @@
       .join("");
     return `<section class="panel">
       <h3>导入产品</h3>
-      <label class="field">粘贴表格（可用逗号或制表符）。首行可含：名称,价格,类目,店铺,工艺
-        <textarea id="list-paste" placeholder="名称,价格,类目,店铺,工艺">${esc(ui.listPaste)}</textarea>
+      <label class="field">粘贴表格（可用逗号或制表符）。首行可含：名称,价格,类目,店铺,工艺,图片
+        <textarea id="list-paste" placeholder="名称,价格,类目,店铺,工艺,图片链接">${esc(ui.listPaste)}</textarea>
       </label>
       <div class="row" style="margin-top:.6rem">
         <button type="button" class="btn" data-act="import-list">导入粘贴内容</button>
-        <label class="btn ghost">上传 CSV/TXT<input id="list-file" type="file" accept=".csv,.txt,.tsv" hidden /></label>
+        <label class="btn ghost">上传 xlsx / CSV / TXT<input id="list-file" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden /></label>
       </div>
+      <p class="muted" style="margin-top:.55rem">支持 Excel（.xlsx/.xls）与 CSV/TXT。表头可识别：名称/标题、价格/代发价、类目、店铺、工艺、货号、销量、图片。Excel 内嵌图片也会写入产品主图。只追加到产品总库，不覆盖已有数据。</p>
     </section>
     <section class="panel">
       <h3>筛选</h3>
@@ -850,7 +1020,7 @@
         <label class="field">工艺<select id="product-craft"><option value="all">全部</option>${crafts.map((x) => `<option ${ui.productCraft === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
       </div>
       <p style="margin:.7rem 0">${summary || "<span class='muted'>暂无产品</span>"}</p>
-      <div class="table-wrap"><table><thead><tr><th>产品</th><th>三级类目</th><th>工艺</th><th>进价</th><th>销量</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">没有匹配的产品</td></tr>`}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>图</th><th>产品</th><th>三级类目</th><th>工艺</th><th>进价</th><th>销量</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">没有匹配的产品</td></tr>`}</tbody></table></div>
     </section>
     <section class="panel"><h3>开店模板</h3>
       ${templates ? `<ul class="list">${templates}</ul>` : `<p class="empty">同一三级类目满 2 个产品后，会生成开店模板草稿。</p>`}
@@ -1563,9 +1733,16 @@
     if (listFile) listFile.addEventListener("change", () => {
       const file = listFile.files && listFile.files[0];
       if (!file) return;
+      if (isSpreadsheetFile(file)) {
+        importListXlsx(file).finally(() => {
+          listFile.value = "";
+        });
+        return;
+      }
       readFile(file, (text) => {
         ui.listPaste = text;
         importList(text);
+        listFile.value = "";
       });
     });
     const intakeFile = document.getElementById("intake-file");
@@ -1619,11 +1796,31 @@
 
   function importList(text) {
     const rows = parseTable(text);
-    if (!rows.length) return toast("没有读到产品行");
+    return commitSupplyImport(rows, "粘贴/文本");
+  }
+
+  async function importListXlsx(file) {
+    try {
+      const buf = await file.arrayBuffer();
+      const rows = await parseXlsxBuffer(buf);
+      return commitSupplyImport(rows, `xlsx:${file.name}`);
+    } catch (err) {
+      console.error(err);
+      toast(err?.message || "xlsx 读取失败");
+      return false;
+    }
+  }
+
+  function commitSupplyImport(rows, source) {
+    if (!rows.length) {
+      toast("没有读到产品行");
+      return false;
+    }
     state.supply = rows.concat(state.supply);
-    audit("导入产品列表", `${rows.length} 行`);
+    audit("导入产品列表", `${rows.length} 行 · ${source}`);
     save();
     toast(`已导入 ${rows.length} 个产品`);
+    return true;
   }
 
   function parseIntake(text) {
