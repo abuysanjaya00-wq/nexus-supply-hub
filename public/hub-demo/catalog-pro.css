@@ -25,8 +25,10 @@
   #catalog-pro-root .toolbar button:active, #catalog-pro-root .btn:active { transform: translateY(0); }
   #catalog-pro-root .toolbar button.excel { background: #1e88e5; }
   #catalog-pro-root .toolbar button.translate { background: #10b981; }
+  #catalog-pro-root .toolbar button.shops { background: #0f766e; }
   #catalog-pro-root .toolbar button.export-json { background: #f57c00; }
   #catalog-pro-root .toolbar button.export-html { background: #8e24aa; }
+  #catalog-pro-root .toolbar button.export-shops { background: #0f766e; }
   #catalog-pro-root .toolbar button.danger { background: #fff; color: #d32f2f; border: 1px solid #ffcdd2; }
   #catalog-pro-root .toolbar button.ghost { background: #fff; color: #475569; border: 1px solid #cbd5e1; }
   #catalog-pro-root .toolbar button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
@@ -142,6 +144,41 @@
   #catalog-pro-root .preview-container { display: none; padding: 24px 20px 100px; margin: 0 auto; }
 
   #catalog-pro-root .catalog-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 14px; }
+
+  /* ================= Etsy 店铺规划侧栏 ================= */
+  #catalog-pro-root .shop-plan-list { padding: 8px 10px 24px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+  #catalog-pro-root .shop-plan-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+    width: 100%; text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 8px; padding: 10px 10px;
+    cursor: pointer; color: #334155; }
+  #catalog-pro-root .shop-plan-item:hover { border-color: #99f6e4; background: #f0fdfa; }
+  #catalog-pro-root .shop-plan-item.active { border-color: #0f766e; background: #ccfbf1; box-shadow: inset 3px 0 0 #0f766e; }
+  #catalog-pro-root .shop-plan-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  #catalog-pro-root .shop-plan-item-main strong { font-size: 12.5px; color: #0f172a; }
+  #catalog-pro-root .shop-plan-zh { font-size: 11px; color: #64748b; }
+  #catalog-pro-root .shop-plan-count { flex-shrink: 0; font-size: 11px; font-weight: 700; color: #0f766e; background: #fff;
+    border: 1px solid #99f6e4; border-radius: 999px; padding: 2px 7px; }
+  #catalog-pro-root .shop-plan-hint { font-size: 11px; color: #64748b; line-height: 1.5; padding: 6px 4px; }
+  #catalog-pro-root .shop-plan-rebuild { margin-top: 4px; width: 100%; border: 1px dashed #94a3b8; background: #fff;
+    color: #334155; border-radius: 8px; padding: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+
+  #catalog-pro-root .shop-cover-page { background: linear-gradient(160deg, #f7f3ee 0%, #ffffff 48%, #eef3f8 100%);
+    border: 1px solid #e7e0d6; border-radius: 14px; padding: 28px 24px; margin-bottom: 18px; }
+  #catalog-pro-root .shop-cover-screen { max-width: 760px; }
+  #catalog-pro-root .shop-cover-brand { margin: 0 0 10px; letter-spacing: 0.16em; text-transform: uppercase;
+    font-size: 11px; color: #7c6a58; font-weight: 700; }
+  #catalog-pro-root .shop-cover-title { margin: 0; font-family: Georgia, "Times New Roman", "Songti SC", serif;
+    font-size: 34px; line-height: 1.15; color: #1f2937; }
+  #catalog-pro-root .shop-cover-sub { margin: 10px 0 18px; color: #64748b; font-size: 14px; }
+  #catalog-pro-root .shop-cover-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  #catalog-pro-root .shop-cover-thumb { aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #fff;
+    border: 1px solid #e5e7eb; }
+  #catalog-pro-root .shop-cover-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  #catalog-pro-root .shop-cover-thumb.empty { background: #f8fafc; }
+  #catalog-pro-root .shop-page-head { display: flex; justify-content: space-between; align-items: center;
+    margin: 0 0 12px; color: #64748b; font-size: 13px; }
+  #catalog-pro-root .shop-page-head strong { color: #0f172a; font-size: 15px; }
+  #catalog-pro-root .card-craft { font-size: 11px; color: #0f766e; margin: -2px 0 6px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
 
   #catalog-pro-root .card { background: #fff; border-radius: 10px; padding: 11px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);
     transition: transform .25s, box-shadow .25s; position: relative; cursor: pointer; display: flex;
