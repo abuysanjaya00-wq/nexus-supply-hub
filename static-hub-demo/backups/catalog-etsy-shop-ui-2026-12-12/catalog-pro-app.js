@@ -2431,7 +2431,7 @@ function renderEtsyListingCardHtml(item, idx, ord) {
       ${was ? `<span class="etsy-was">$${fmt(was)}</span>` : ''}
       ${offPct ? `<span class="etsy-off">(${offPct}% off)</span>` : ''}
     </div>
-    <div class="etsy-drop-cost">一件代发成本价 <strong>$${fmt(drop)}</strong></div>
+    <div class="etsy-drop-cost">Dropship cost <strong>$${fmt(drop)}</strong></div>
   </article>`;
 }
 
