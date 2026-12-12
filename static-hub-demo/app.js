@@ -3,14 +3,10 @@
   const TARGET = 100;
 
   /**
-   * Phase-1 sidebar only. Routes listed in LEGACY_HIDDEN_ROUTES stay implemented
-   * and reachable by URL; they are intentionally omitted from the sidebar.
+   * Slim sidebar: only 选品中心 / 产品总库 / Catalog Pro.
+   * Other routes stay in renderBody (URL still works); not deleted.
    */
   const NAV = [
-    {
-      label: "经营中枢",
-      items: [["#/hub", "工作台"]],
-    },
     {
       label: "选品中心",
       items: [
@@ -19,79 +15,56 @@
       ],
     },
     {
-      label: "供应链中心",
-      items: [
-        ["#/hub/product-list", "产品总库"],
-        ["#/hub/catalog-intake", "目录入库"],
-        ["#/hub/products", "产品核实"],
-        ["#/hub/suppliers", "供应商管理"],
-        ["#/hub/inquiries", "询盘管理"],
-        ["#/hub/costs", "成本利润"],
-      ],
+      label: "产品总库",
+      items: [["#/hub/product-list", "产品总库"]],
     },
     {
-      label: "Etsy 合作目录",
-      items: [
-        ["#/hub/portfolio", "多店铺总览"],
-        ["#/hub/portfolio/classify", "产品分类池"],
-        ["#/hub/portfolio/markets", "细分市场分析"],
-        ["#/hub/portfolio/stores", "店铺规划"],
-        ["#/hub/portfolio/assign", "产品唯一分配"],
-        ["#/hub/portfolio/media", "图片素材中心"],
-        ["#/hub/portfolio/brand", "品牌视觉工作室"],
-        ["#/hub/partner-catalog/pro", "Catalog Pro 画册"],
-        ["#/seller", "卖家预览"],
-      ],
-    },
-    {
-      label: "招商获客",
-      items: [
-        ["#/hub/ads/facebook", "Facebook 广告素材"],
-        ["#/hub/ads/etsy", "Etsy 合作广告"],
-        ["#/hub/leads", "招商线索"],
-        ["#/hub/leads/survey", "合作问卷"],
-      ],
-    },
-    {
-      label: "客户与报价",
-      items: [
-        ["#/hub/customers", "客户档案"],
-        ["#/hub/customers/needs", "客户需求"],
-        ["#/hub/pushes", "目录推送"],
-        ["#/hub/quotes", "报价管理"],
-        ["#/hub/follow-ups", "客户跟进"],
-      ],
-    },
-    {
-      label: "合作订单",
-      items: [
-        ["#/hub/orders", "订单管理"],
-        ["#/hub/orders/purchase", "采购审批"],
-        ["#/hub/orders/production", "生产进度"],
-        ["#/hub/orders/logistics", "国际物流"],
-        ["#/hub/orders/after-sales", "售后记录"],
-      ],
-    },
-    {
-      label: "系统设置",
-      items: [
-        ["#/hub/settings/data", "数据备份"],
-        ["#/hub/settings/access", "本机设置"],
-        ["#/hub/settings/evidence", "证据审核"],
-        ["#/hub/settings/audit", "操作日志"],
-      ],
+      label: "Catalog Pro",
+      items: [["#/hub/partner-catalog/pro", "Catalog Pro 画册"]],
     },
   ];
 
-  /** Still served by renderBody; hidden from sidebar in phase 1. */
+  /** Hidden from sidebar; still served by renderBody. */
   const LEGACY_HIDDEN_ROUTES = [
+    "#/hub",
+    "#/hub/catalog-intake",
+    "#/hub/products",
+    "#/hub/suppliers",
+    "#/hub/inquiries",
+    "#/hub/costs",
+    "#/hub/quotes",
+    "#/hub/portfolio",
+    "#/hub/portfolio/classify",
+    "#/hub/portfolio/markets",
+    "#/hub/portfolio/stores",
+    "#/hub/portfolio/assign",
+    "#/hub/portfolio/media",
+    "#/hub/portfolio/brand",
+    "#/hub/partner-catalog",
+    "#/hub/albums",
+    "#/seller",
+    "#/hub/ads/facebook",
+    "#/hub/ads/etsy",
+    "#/hub/leads",
+    "#/hub/leads/survey",
+    "#/hub/customers",
+    "#/hub/customers/needs",
+    "#/hub/customers/whatsapp",
+    "#/hub/customers/email",
+    "#/hub/pushes",
+    "#/hub/follow-ups",
+    "#/hub/orders",
+    "#/hub/orders/purchase",
+    "#/hub/orders/production",
+    "#/hub/orders/logistics",
+    "#/hub/orders/after-sales",
+    "#/hub/settings/data",
+    "#/hub/settings/access",
+    "#/hub/settings/evidence",
+    "#/hub/settings/audit",
     "#/hub/competitors",
     "#/hub/opportunities",
     "#/hub/craft",
-    "#/hub/partner-catalog",
-    "#/hub/albums",
-    "#/hub/customers/whatsapp",
-    "#/hub/customers/email",
   ];
 
   const ui = {
@@ -402,7 +375,7 @@
       target_listings: TARGET,
       sections,
       status: "规划中",
-      brand_color: "#0f6b5c",
+      brand_color: "#1976d2",
       font_style: "serif",
       about_en: "TEST store about — not a live Etsy shop.",
       brand_story: "TEST brand story.",
@@ -797,11 +770,12 @@
         <aside class="sidebar ${ui.menuOpen ? "is-open" : ""}">
           <p class="brand-kicker">ChinaSupply Hub</p>
           <h1 class="brand">经营中枢</h1>
-          <p class="brand-note">数据存本机浏览器<br />不连接 Etsy，不自动外发</p>
+          <p class="brand-note">选品 · 产品总库 · Catalog Pro<br />本机存储 · 不自动外发</p>
           <nav class="nav" aria-label="ChinaSupply Hub 导航">${navHtml()}</nav>
           <div class="sidebar-foot">
             <button type="button" class="btn ghost" data-act="seed">载入示例数据</button>
             <button type="button" class="btn ghost" data-act="clear">清除本机数据</button>
+            <a class="btn ghost" href="#/hub/settings/data">数据备份</a>
             <a class="btn ghost" href="#/">返回首页</a>
             <p class="tiny">localStorage · 示例数据可随时清除</p>
           </div>
@@ -810,7 +784,7 @@
           <header class="top">
             <div>
               <button type="button" class="btn ghost menu-btn no-print" data-act="menu">菜单</button>
-              <p class="eyebrow">选品 → 供应链 → 合作目录 → 招商 → 客户报价 → 合作订单</p>
+              <p class="eyebrow">选品中心 → 产品总库 → Catalog Pro 画册</p>
               <h2>${esc(title)}</h2>
               <p class="lede">${esc(lede)}</p>
             </div>
@@ -826,53 +800,41 @@
       <div class="landing">
         <header class="landing-bar">
           <div class="landing-brand"><span class="mark">CSH</span> ChinaSupply Hub</div>
-          <a class="btn" href="#/hub">进入平台</a>
+          <a class="btn" href="#/hub/market/etsy-1688">进入选品中心</a>
         </header>
         <section class="landing-hero">
-          <p class="kicker">选品 → 供应链 → 合作目录 → 招商 → 客户报价 → 合作订单</p>
+          <p class="kicker">选品中心 → 产品总库 → Catalog Pro</p>
           <h1>ChinaSupply Hub</h1>
-          <p class="lede">经营中枢静态前端。市场发现、目录筛选、多店铺规划、招商草稿和客户登记都在本机完成，不自动外发、不自动采购。</p>
+          <p class="lede">精简版经营中枢：1688 选品指令、产品总库导入与 Catalog Pro 画册。数据存本机浏览器，不连接 Etsy，不自动外发。</p>
           <div class="hero-actions">
-            <a class="btn" href="#/hub">打开工作台</a>
+            <a class="btn" href="#/hub/market/etsy-1688">选品中心</a>
+            <a class="btn ghost" href="#/hub/product-list">产品总库</a>
             <a class="btn ghost" href="#/hub/partner-catalog/pro">Catalog Pro 画册</a>
-            <a class="btn ghost" href="#/hub/product-list">进入产品总库</a>
           </div>
-          <div class="journey-mini">
-            <article><span class="badge accent">1</span><strong>选品中心</strong><p>类目研究与 1688 指令</p></article>
-            <article><span class="badge accent">2</span><strong>供应链</strong><p>总库 · 核实 · 成本</p></article>
-            <article><span class="badge accent">3</span><strong>合作目录</strong><p>多店铺唯一分配</p></article>
-            <article><span class="badge accent">4</span><strong>招商获客</strong><p>广告素材与问卷</p></article>
-            <article><span class="badge accent">5</span><strong>客户报价</strong><p>档案 · 推送 · 跟进</p></article>
-            <article><span class="badge accent">6</span><strong>合作订单</strong><p>人工审批采购</p></article>
+          <div class="journey-mini journey-mini-3">
+            <article><span class="badge accent">1</span><strong>选品中心</strong><p>Etsy 类目与 1688 采购指令</p></article>
+            <article><span class="badge accent">2</span><strong>产品总库</strong><p>表格导入与产品主数据</p></article>
+            <article><span class="badge accent">3</span><strong>Catalog Pro</strong><p>合作画册生成与导出</p></article>
           </div>
         </section>
       </div>`;
   }
 
   function statsHtml() {
-    const listed = listedProducts().length;
-    const pending = state.inquiries.filter((i) => ["草稿", "待审核", "已批准"].includes(i.status)).length;
-    const wa = state.customers.filter((c) => c.whatsapp).length;
     return `<section class="stats">
-      <article class="stat"><span>产品</span><strong>${state.products.length}</strong><em>目录可推 ${listed}</em></article>
-      <article class="stat"><span>进行中询盘</span><strong>${pending}</strong><em>供应商 ${state.suppliers.length}</em></article>
-      <article class="stat"><span>WhatsApp 客户</span><strong>${wa}</strong><em>线索 ${state.leads.length}</em></article>
-      <article class="stat"><span>广告草稿</span><strong>${state.ads.length}</strong><em>仅本机</em></article>
+      <article class="stat"><span>产品总库</span><strong>${state.supply.length}</strong><em>本机主数据</em></article>
+      <article class="stat"><span>正式产品</span><strong>${state.products.length}</strong><em>核实库（隐藏入口仍可用）</em></article>
+      <article class="stat"><span>导入批次</span><strong>${(state.importBatches || []).length}</strong><em>仅本机</em></article>
+      <article class="stat"><span>操作日志</span><strong>${state.audit.length}</strong><em>最近记录</em></article>
     </section>`;
   }
 
   function viewHub() {
     const steps = [
-      ["#/hub/market/etsy-1688", "1", "1688 研究与采购指令", "类目树生成短指令，站外人工选品"],
-      ["#/hub/product-list", "2", "产品总库", "采集入库，按 Etsy 类目整理"],
-      ["#/hub/products", "3", "产品核实与成本", "核实批准，并到成本利润核算"],
-      ["#/hub/portfolio/assign", "4", "多店铺唯一分配", "一个 Product_ID 只归属一家店"],
-      ["#/hub/portfolio/media", "5", "图片素材包", "授权素材才能提供给卖家"],
-      ["#/hub/partner-catalog/pro", "6", "客户专属目录 / Catalog Pro", "画册与合作目录展示"],
-      ["#/hub/ads/facebook", "7", "Facebook 招商", "素材草稿，不自动发布"],
-      ["#/hub/customers", "8", "合作卖家 · 客户档案", "WhatsApp / 邮箱统一管理"],
-      ["#/hub/quotes", "9", "询价报价", "人工报价；第二阶段关联 Partner_ID"],
-      ["#/hub/orders", "10", "合作订单 · 人工采购审批", "不自动采购，须人工批准"],
+      ["#/hub/market", "1", "选品中心 · 类目研究", "浏览完整 Etsy 卖家类目树"],
+      ["#/hub/market/etsy-1688", "2", "选品中心 · 1688 指令", "生成短采购指令，站外人工选品"],
+      ["#/hub/product-list", "3", "产品总库", "批量导入、字段映射、类目细分"],
+      ["#/hub/partner-catalog/pro", "4", "Catalog Pro 画册", "导入表格、核算与导出画册"],
     ];
     const cards = steps
       .map(
@@ -885,17 +847,15 @@
       .map((row) => `<li><span class="badge accent">${esc(row.action)}</span> ${esc(row.detail)} <span class="meta">${esc(when(row.at))}</span></li>`)
       .join("");
     return `${statsHtml()}
-      <section class="panel"><h3>主流程（按顺序点）</h3><div class="cards">${cards}</div></section>
+      <section class="panel"><h3>常用入口</h3><div class="cards cards-4">${cards}</div></section>
       <div class="grid-2">
         <section class="panel"><h3>使用说明</h3>
           <ol>
-            <li>选品中心完成类目研究，复制 1688 采购指令并站外人工采集。</li>
-            <li>供应链中心写入产品总库、目录入库、核实与成本核算。</li>
-            <li>Etsy 合作目录做多店铺规划与唯一分配，整理素材与 Catalog Pro 画册。</li>
-            <li>招商获客生成广告素材草稿；问卷转入客户档案。</li>
-            <li>客户与报价跟进需求；合作订单须人工采购审批，系统不自动外发、不自动采购。</li>
+            <li>在选品中心选择类目，复制 1688 短指令并站外人工采集。</li>
+            <li>到产品总库批量导入表格，确认后写入本机产品主数据。</li>
+            <li>用 Catalog Pro 生成合作画册并导出。</li>
           </ol>
-          <p class="muted">侧栏隐藏的旧路由仍可直接打开，功能未删除。详见 docs/NAV_PHASE1.md。</p>
+          <p class="muted">其他旧模块已从侧栏移除，路由仍保留，不删数据。</p>
         </section>
         <section class="panel"><h3>最近操作</h3>
           ${auditRows ? `<ul class="list">${auditRows}</ul>` : `<p class="empty">还没有操作。可先载入示例数据。</p>`}
