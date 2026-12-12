@@ -261,6 +261,8 @@ const UNDO_LIMIT = 25;
 let catalogViewMode = 'category'; // 'category' | 'suppliers' | 'shops'
 let currentShopId = 'all';
 let currentSupplier = 'all';
+/** Supplier directory rail: collapsed by default; expand to browse supply chains. */
+let supplierDirExpanded = false;
 let shopPlan = { version: 5, maxPerShop: 200, builtAt: '', shops: [] };
 /** v12: title theme + material split (no fabric/metal mix in one shop). */
 const LS_SHOP_PLAN = 'b2b_shop_plan_v12';
@@ -1122,6 +1124,20 @@ function setCatalogViewMode(mode) {
   try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
 }
 
+/** Short label for long address-style factory names (full name stays in title). */
+function shortSupplierLabel(name) {
+  const s = String(name || '').trim();
+  if (!s) return s;
+  if (s === '__unlabeled__') return '未标注供应商';
+  // "金华市金东区宸赫饰品厂" → "宸赫饰品厂"
+  const afterRegion = s.match(/(?:省|市|区|县)([\u4e00-\u9fffA-Za-z0-9]{2,}(?:饰品厂|工艺厂|制品厂|加工厂|工厂|馆|商行|公司|工作室|店))$/);
+  if (afterRegion && afterRegion[1] && afterRegion[1] !== s) return afterRegion[1];
+  const factory = s.match(/([\u4e00-\u9fffA-Za-z0-9]{2,6}(?:饰品厂|工艺厂|制品厂|加工厂|工厂))$/);
+  if (factory && factory[1] && factory[1].length < s.length) return factory[1];
+  if (s.length > 14) return `…${s.slice(-12)}`;
+  return s;
+}
+
 function openSupplierDirectory() {
   if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
   const cleaned = scrubJunkImportLabels(parsedItems);
@@ -1129,17 +1145,25 @@ function openSupplierDirectory() {
     try { saveItems(true); saveTree(); } catch (e) {}
   }
   currentSupplier = 'all';
+  supplierDirExpanded = false;
   setCatalogViewMode('suppliers');
   const paste = $cpro('pasteZone');
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
   const { rows } = collectSupplierStats();
-  toast(rows.length ? `供应商目录：${rows.length} 家供应链` : '暂无有效供应商名（请用供应商厂名命名 Excel 后重新导入）', rows.length ? 'ok' : 'warn', 4200);
+  toast(rows.length ? `供应商目录：${rows.length} 家供应链（默认收起，点展开查看）` : '暂无有效供应商名（请用供应商厂名命名 Excel 后重新导入）', rows.length ? 'ok' : 'warn', 4200);
+}
+
+function toggleSupplierDirectoryRail() {
+  supplierDirExpanded = !supplierDirExpanded;
+  renderSupplierDirectory();
 }
 
 function switchSupplier(name) {
   currentSupplier = name || 'all';
+  // Keep the rail collapsed after pick so long factory names stay tucked away.
+  supplierDirExpanded = false;
   renderSupplierDirectory();
   renderPages();
   try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
@@ -1150,20 +1174,56 @@ function renderSupplierDirectory() {
   const totalEl = $cpro('totalCount');
   if (!host) return;
   const { rows, unlabeled, total } = collectSupplierStats();
-  let html = `<button type="button" class="shop-plan-item ${currentSupplier === 'all' ? 'active' : ''}" onclick="switchSupplier('all')">
-    <span class="shop-plan-name"><strong>全部供应商</strong><small>${rows.length} 家 · ${total} 款</small></span>
+  const currentLabel = currentSupplier === 'all'
+    ? '全部供应商'
+    : (currentSupplier === '__unlabeled__' ? '未标注供应商' : shortSupplierLabel(currentSupplier));
+  const currentTitle = currentSupplier === 'all' || currentSupplier === '__unlabeled__'
+    ? currentLabel
+    : currentSupplier;
+
+  let html = `<button type="button" class="shop-plan-item supplier-rail-toggle ${supplierDirExpanded ? 'is-open' : ''}" onclick="toggleSupplierDirectoryRail()" title="展开 / 收起供应链列表">
+    <span class="shop-plan-name">
+      <strong>${supplierDirExpanded ? '▼ 收起供应链' : '▶ 展开供应链'}</strong>
+      <small>${rows.length} 家 · ${total} 款</small>
+    </span>
   </button>`;
+  html += `<button type="button" class="shop-plan-item supplier-rail-current ${currentSupplier !== 'all' ? 'active' : ''}" onclick="switchSupplier('all')" title="${esc(currentTitle)}">
+    <span class="shop-plan-name">
+      <strong>当前：${esc(currentLabel)}</strong>
+      <small>${currentSupplier === 'all' ? '点击展开后可选其它厂' : '点击回到全部'}</small>
+    </span>
+  </button>`;
+
+  if (!supplierDirExpanded) {
+    host.innerHTML = html;
+    if (totalEl) totalEl.textContent = `${rows.length} 家 · ${total} 款`;
+    return;
+  }
+
+  html += `<div class="supplier-rail-panel">`;
   if (!rows.length) {
     html += `<div class="shop-plan-hint">还没有可点的供应商。请用「1688采购助手 全店导出_厂名」或直接用厂名命名 Excel 后重新导入（会自动去掉前缀，保留后面的供应商名）。</div>`;
   }
-  html += rows.map((r) => `<button type="button" class="shop-plan-item ${currentSupplier === r.name ? 'active' : ''}" onclick="switchSupplier(${A(r.name)})">
-    <span class="shop-plan-name"><strong>${esc(r.name)}</strong><small>${r.count} 款</small></span>
-  </button>`).join('');
+  html += `<button type="button" class="shop-plan-item ${currentSupplier === 'all' ? 'active' : ''}" onclick="switchSupplier('all')">
+    <span class="shop-plan-name"><strong>全部供应商</strong><small>${rows.length} 家 · ${total} 款</small></span>
+  </button>`;
+  html += rows.map((r) => {
+    const short = shortSupplierLabel(r.name);
+    const showShort = short !== r.name;
+    return `<button type="button" class="shop-plan-item ${currentSupplier === r.name ? 'active' : ''}" onclick="switchSupplier(${A(r.name)})" title="${esc(r.name)}">
+      <span class="shop-plan-name">
+        <strong>${esc(short)}</strong>
+        ${showShort ? `<small class="supplier-full-name">${esc(r.name)}</small>` : ''}
+        <small>${r.count} 款</small>
+      </span>
+    </button>`;
+  }).join('');
   if (unlabeled > 0) {
     html += `<button type="button" class="shop-plan-item ${currentSupplier === '__unlabeled__' ? 'active' : ''}" onclick="switchSupplier('__unlabeled__')">
       <span class="shop-plan-name"><strong>未标注供应商</strong><small>${unlabeled} 款</small></span>
     </button>`;
   }
+  html += `</div>`;
   host.innerHTML = html;
   if (totalEl) totalEl.textContent = `${rows.length} 家 · ${total} 款`;
 }
@@ -3089,6 +3149,11 @@ function supplierLabel(item) {
   return s && s !== '未标注供应链' ? s : '';
 }
 
+function supplierLabelShort(item) {
+  const full = supplierLabel(item);
+  return full ? shortSupplierLabel(full) : '';
+}
+
 function renderItemCardHtml(item, idx, bg) {
   // Customer-facing cards/PDF must NOT show internal margin ("我的净利").
   const p = calcPricing(item, APP_CFG);
@@ -3097,13 +3162,14 @@ function renderItemCardHtml(item, idx, bg) {
     : `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
   const craft = craftOfItem(item);
   const supplier = supplierLabel(item);
+  const supplierShort = supplier ? shortSupplierLabel(supplier) : '';
   return `
         <div class="card" onclick="openModal(${idx})">
           <div class="delete-btn" onclick="deleteItem(event, ${idx})">×</div>
           <div class="img-box ${bg}">${imgHtml}</div>
           <h3>${esc(item.title) || '&nbsp;'}</h3>
           ${supplier
-            ? `<div class="card-supplier" title="点击搜索同供应商" onclick="event.stopPropagation();filterBySupplier(${A(supplier)})">🏪 ${esc(supplier)}</div>`
+            ? `<div class="card-supplier" title="${esc(supplier)}（点击查看该供应链）" onclick="event.stopPropagation();filterBySupplier(${A(supplier)})">🏪 ${esc(supplierShort)}</div>`
             : `<div class="card-supplier is-empty">🏪 未标注供应商</div>`}
           <div class="card-craft">${esc(craft)}${item.shop_name_en ? ` · ${esc(item.shop_name_en)}` : ''}${item.zh_text || (item.logo_reason && /中文/.test(item.logo_reason)) ? ` · <span class="logo-flag zh">含中文文案</span>` : (item.logo_flag === 'logo' || item.logo_flag === 'suspect' ? ` · <span class="logo-flag">${item.logo_flag === 'logo' ? '含水印/Logo' : '可疑水印'}</span>` : '')}</div>
           <div class="price-list">
@@ -3134,7 +3200,7 @@ function renderEtsyListingCardHtml(item, idx, ord) {
     </div>
     <h3 class="etsy-listing-title">${esc(item.title) || 'Untitled'}</h3>
     ${supplierLabel(item)
-      ? `<div class="etsy-listing-supplier" title="供应商（来自导入文件名）" onclick="event.stopPropagation();filterBySupplier(${A(supplierLabel(item))})">🏪 ${esc(supplierLabel(item))}</div>`
+      ? `<div class="etsy-listing-supplier" title="${esc(supplierLabel(item))}" onclick="event.stopPropagation();filterBySupplier(${A(supplierLabel(item))})">🏪 ${esc(shortSupplierLabel(supplierLabel(item)))}</div>`
       : `<div class="etsy-listing-supplier is-empty">🏪 未标注供应商</div>`}
     <div class="etsy-listing-price">
       <span class="etsy-sale">$${fmt(sale)}</span>
@@ -4075,6 +4141,7 @@ function hardReset() {
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
   currentShopId = 'all';
   currentSupplier = 'all';
+  supplierDirExpanded = false;
   catalogViewMode = 'category';
   setCatalogViewMode('category');
   $cpro('preview').style.display = 'none';
@@ -4502,6 +4569,9 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     renderSupplierDirectory,
     switchSupplier,
     openSupplierDirectory,
+    supplierLabelShort,
+    toggleSupplierDirectoryRail,
+    shortSupplierLabel,
     saveSupplier,
     supplierLabel,
     supplierOfItem,
