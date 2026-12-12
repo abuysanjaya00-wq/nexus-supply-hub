@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/工艺…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫水印/Logo</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/工艺…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">水印 / Logo 扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -725,6 +725,339 @@ function exportShopCatalog() {
   if (!shops.length) return toast('请先点击「店铺规划」', 'warn');
   const html = buildShopCatalogHtml(shops, { autoPrint: false });
   openPrintHtml(html, `店铺画册打印（${shops.length} 店，含封面页）`);
+}
+
+/* ============================================================
+ *  Logo / watermark scan (client-side heuristics)
+ *  - Flag / delete SKUs with corner logos or stamp overlays
+ *  - Optional light clean: crop corners (common 1688 watermark placement)
+ * ============================================================ */
+
+let logoScanBusy = false;
+let logoScanResults = []; // { idx, title, verdict, score, reason, corners }
+
+function loadImageForScan(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const isData = /^data:image\//i.test(src);
+    if (!isData) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image_load_failed'));
+    img.src = src;
+  });
+}
+
+function regionStats(data, w, h, x0, y0, x1, y1) {
+  const xa = Math.max(0, Math.floor(x0));
+  const ya = Math.max(0, Math.floor(y0));
+  const xb = Math.min(w, Math.ceil(x1));
+  const yb = Math.min(h, Math.ceil(y1));
+  let n = 0;
+  let sum = 0;
+  let sum2 = 0;
+  let edge = 0;
+  let sat = 0;
+  let brightHi = 0;
+  let brightLo = 0;
+  for (let y = ya; y < yb; y += 1) {
+    for (let x = xa; x < xb; x += 1) {
+      const i = (y * w + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      if (a < 20) continue;
+      const yv = 0.299 * r + 0.587 * g + 0.114 * b;
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      const s = mx === 0 ? 0 : (mx - mn) / mx;
+      sum += yv;
+      sum2 += yv * yv;
+      sat += s;
+      if (yv > 220) brightHi += 1;
+      if (yv < 40) brightLo += 1;
+      n += 1;
+      if (x + 1 < xb && y + 1 < yb) {
+        const j = (y * w + x + 1) * 4;
+        const k = ((y + 1) * w + x) * 4;
+        const y2 = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
+        const y3 = 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2];
+        if (Math.abs(yv - y2) > 28 || Math.abs(yv - y3) > 28) edge += 1;
+      }
+    }
+  }
+  if (!n) return { n: 0, mean: 0, std: 0, edgeRate: 0, satMean: 0, hiRate: 0, loRate: 0 };
+  const mean = sum / n;
+  const variance = Math.max(0, sum2 / n - mean * mean);
+  return {
+    n,
+    mean,
+    std: Math.sqrt(variance),
+    edgeRate: edge / n,
+    satMean: sat / n,
+    hiRate: brightHi / n,
+    loRate: brightLo / n,
+  };
+}
+
+function scoreCornerForLogo(st) {
+  if (!st.n) return 0;
+  // Logos/watermarks: sharp edges + either high-contrast text OR semi-uniform stamp with edges.
+  let score = 0;
+  if (st.edgeRate > 0.12) score += 0.35;
+  if (st.edgeRate > 0.2) score += 0.2;
+  if (st.std > 38 && st.edgeRate > 0.08) score += 0.2;
+  if (st.satMean > 0.22 && st.edgeRate > 0.1) score += 0.15; // colored brand marks
+  if ((st.hiRate > 0.25 || st.loRate > 0.2) && st.edgeRate > 0.1) score += 0.15; // white/black text stamps
+  if (st.std < 18 && st.edgeRate < 0.05) score -= 0.2; // flat background
+  return Math.max(0, Math.min(1, score));
+}
+
+/** Analyze one image source; returns verdict clean|suspect|logo|unreadable|empty */
+async function analyzeImageLogoWatermark(src) {
+  const url = safeSrc(src);
+  if (!url) return { verdict: 'empty', score: 0, reason: '无图', corners: {} };
+  try {
+    const img = await loadImageForScan(url);
+    const tw = Math.min(360, img.naturalWidth || img.width || 0);
+    const th = Math.min(360, img.naturalHeight || img.height || 0);
+    if (tw < 24 || th < 24) return { verdict: 'unreadable', score: 0, reason: '图片过小', corners: {} };
+    const canvas = document.createElement('canvas');
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, tw, th);
+    let data;
+    try {
+      data = ctx.getImageData(0, 0, tw, th).data;
+    } catch (err) {
+      return { verdict: 'unreadable', score: 0, reason: '跨域无法读像素', corners: {} };
+    }
+    const cw = Math.floor(tw * 0.22);
+    const ch = Math.floor(th * 0.22);
+    const corners = {
+      tl: regionStats(data, tw, th, 0, 0, cw, ch),
+      tr: regionStats(data, tw, th, tw - cw, 0, tw, ch),
+      bl: regionStats(data, tw, th, 0, th - ch, cw, th),
+      br: regionStats(data, tw, th, tw - cw, th - ch, tw, th),
+    };
+    const center = regionStats(data, tw, th, tw * 0.3, th * 0.3, tw * 0.7, th * 0.7);
+    const cornerScores = {
+      tl: scoreCornerForLogo(corners.tl),
+      tr: scoreCornerForLogo(corners.tr),
+      bl: scoreCornerForLogo(corners.bl),
+      br: scoreCornerForLogo(corners.br),
+    };
+    const ranked = Object.entries(cornerScores).sort((a, b) => b[1] - a[1]);
+    const best = ranked[0][1];
+    const second = ranked[1][1];
+    const centerEdge = center.edgeRate || 0;
+    // Prefer corners that are busier than the product center (typical watermark).
+    let score = best;
+    if (best > centerEdge + 0.05) score += 0.08;
+    if (second > 0.35) score += 0.08; // multi-corner stamps
+    score = Math.max(0, Math.min(1, score));
+
+    let verdict = 'clean';
+    let reason = '四角干净';
+    if (score >= 0.55) {
+      verdict = 'logo';
+      reason = `疑似角标/Logo（${ranked[0][0].toUpperCase()} ${(score * 100).toFixed(0)}%）`;
+    } else if (score >= 0.38) {
+      verdict = 'suspect';
+      reason = `可能有水印（${ranked[0][0].toUpperCase()} ${(score * 100).toFixed(0)}%）`;
+    }
+    return { verdict, score, reason, corners: cornerScores };
+  } catch (err) {
+    return { verdict: 'unreadable', score: 0, reason: '无法加载图片', corners: {} };
+  }
+}
+
+function closeLogoScanPanel() {
+  const panel = $cpro('logoScanPanel');
+  if (panel) panel.hidden = true;
+}
+
+function openLogoScanPanel() {
+  const panel = $cpro('logoScanPanel');
+  if (panel) panel.hidden = false;
+}
+
+function renderLogoScanPanel() {
+  const summary = $cpro('logoScanSummary');
+  const list = $cpro('logoScanList');
+  if (!summary || !list) return;
+  const logo = logoScanResults.filter((r) => r.verdict === 'logo').length;
+  const suspect = logoScanResults.filter((r) => r.verdict === 'suspect').length;
+  const clean = logoScanResults.filter((r) => r.verdict === 'clean').length;
+  const unread = logoScanResults.filter((r) => r.verdict === 'unreadable' || r.verdict === 'empty').length;
+  summary.textContent = `扫描 ${logoScanResults.length} 款：含水印/Logo ${logo} · 可疑 ${suspect} · 干净 ${clean} · 无法检测 ${unread}`;
+  const flagged = logoScanResults
+    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect')
+    .sort((a, b) => b.score - a.score);
+  list.innerHTML = flagged.length
+    ? flagged
+        .slice(0, 80)
+        .map(
+          (r) => `<div class="logo-scan-row ${r.verdict}">
+        <button type="button" class="ghost small" onclick="openModal(${r.idx})">看图</button>
+        <span class="logo-scan-badge">${r.verdict === 'logo' ? 'Logo' : '可疑'}</span>
+        <span class="logo-scan-title">${esc(r.title)}</span>
+        <span class="logo-scan-reason">${esc(r.reason)}</span>
+      </div>`,
+        )
+        .join('')
+    : `<p class="muted">没有需要处理的疑似水印/Logo 款（或全部无法检测）。</p>`;
+  openLogoScanPanel();
+}
+
+async function scanLogoWatermarks() {
+  if (logoScanBusy) return toast('正在扫描，请稍候…', 'warn');
+  if (!parsedItems.length) return toast('请先导入画册产品', 'warn');
+  logoScanBusy = true;
+  const loading = $cpro('loadingOverlay');
+  const loadingText = $cpro('loadingText');
+  const loadingSub = $cpro('loadingSubText');
+  if (loading) loading.classList.add('show');
+  if (loadingText) loadingText.textContent = '正在扫描水印 / Logo…';
+  pushUndo('扫描水印/Logo');
+
+  const results = [];
+  const chunk = 6;
+  try {
+    for (let i = 0; i < parsedItems.length; i += chunk) {
+      const slice = parsedItems.slice(i, i + chunk);
+      if (loadingSub) {
+        loadingSub.textContent = `已分析 ${Math.min(i + slice.length, parsedItems.length)} / ${parsedItems.length}`;
+      }
+      const part = await Promise.all(
+        slice.map(async (it, j) => {
+          const idx = i + j;
+          const analysis = await analyzeImageLogoWatermark(it.src);
+          it.logo_flag = analysis.verdict;
+          it.logo_score = Number(analysis.score.toFixed(3));
+          it.logo_reason = analysis.reason;
+          return {
+            idx,
+            title: it.title || `商品 ${idx + 1}`,
+            verdict: analysis.verdict,
+            score: analysis.score,
+            reason: analysis.reason,
+            corners: analysis.corners,
+          };
+        }),
+      );
+      results.push(...part);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    logoScanResults = results;
+    saveItems(true);
+    renderLogoScanPanel();
+    renderPages();
+    const flagged = results.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect').length;
+    toast(`扫描完成：${flagged} 款疑似含水印/Logo`, flagged ? 'warn' : 'ok', 4000);
+  } catch (err) {
+    console.error(err);
+    toast('扫描失败', 'err');
+  } finally {
+    logoScanBusy = false;
+    if (loading) loading.classList.remove('show');
+  }
+}
+
+function deleteLogoFlaggedItems() {
+  const idxs = logoScanResults
+    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect')
+    .map((r) => r.idx)
+    .sort((a, b) => b - a);
+  if (!idxs.length) return toast('没有可删除的标记款', 'warn');
+  if (!confirm(`确认删除 ${idxs.length} 个疑似含水印/Logo 的产品？`)) return;
+  pushUndo('删除含水印/Logo 款');
+  idxs.forEach((idx) => {
+    if (idx >= 0 && idx < parsedItems.length) parsedItems.splice(idx, 1);
+  });
+  logoScanResults = [];
+  saveItems(true);
+  closeLogoScanPanel();
+  renderCategories();
+  renderPages();
+  toast(`已删除 ${idxs.length} 款`, 'ok');
+}
+
+function cropImageCornersDataUrl(src, cropRatio) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const img = await loadImageForScan(src);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const ratio = Math.min(0.18, Math.max(0.04, Number(cropRatio) || 0.08));
+      const cutX = Math.floor(w * ratio);
+      const cutY = Math.floor(h * ratio);
+      const nw = Math.max(8, w - cutX * 2);
+      const nh = Math.max(8, h - cutY * 2);
+      const canvas = document.createElement('canvas');
+      canvas.width = nw;
+      canvas.height = nh;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, cutX, cutY, nw, nh, 0, 0, nw, nh);
+      resolve(canvas.toDataURL('image/jpeg', 0.92));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function cropLogoFlaggedCorners() {
+  const targets = logoScanResults.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect');
+  if (!targets.length) return toast('没有可处理的标记款', 'warn');
+  if (!confirm(`对 ${targets.length} 款做四角裁切去水印？适合角标型水印；中心大 logo 请改用删除。`)) return;
+  pushUndo('四角裁切去水印');
+  let ok = 0;
+  let fail = 0;
+  for (const r of targets) {
+    const it = parsedItems[r.idx];
+    if (!it || !it.src) {
+      fail += 1;
+      continue;
+    }
+    try {
+      const next = await cropImageCornersDataUrl(it.src, 0.09);
+      it.src = next;
+      it.logo_flag = 'cropped';
+      it.logo_reason = '已四角裁切';
+      it.logo_score = 0;
+      ok += 1;
+    } catch (err) {
+      fail += 1;
+    }
+    if (ok % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+  }
+  saveItems(true);
+  // Refresh scan list statuses
+  logoScanResults = logoScanResults.map((r) => {
+    if (r.verdict !== 'logo' && r.verdict !== 'suspect') return r;
+    const it = parsedItems[r.idx];
+    if (it && it.logo_flag === 'cropped') {
+      return { ...r, verdict: 'clean', score: 0, reason: '已四角裁切' };
+    }
+    return r;
+  });
+  renderLogoScanPanel();
+  renderPages();
+  toast(`裁切完成：成功 ${ok}，失败 ${fail}（多为跨域外链）`, ok ? 'ok' : 'warn', 4500);
+}
+
+function clearLogoFlags() {
+  parsedItems.forEach((it) => {
+    delete it.logo_flag;
+    delete it.logo_score;
+    delete it.logo_reason;
+  });
+  logoScanResults = [];
+  saveItems(true);
+  closeLogoScanPanel();
+  renderPages();
+  toast('已清除水印标记', 'ok');
 }
 
 /** 安全图片 URL：只允许 http/https/data:image */
@@ -1735,7 +2068,7 @@ function renderItemCardHtml(item, idx, bg) {
           ${badge}
           <div class="img-box ${bg}">${imgHtml}</div>
           <h3>${esc(item.title) || '&nbsp;'}</h3>
-          <div class="card-craft">${esc(craft)}${item.shop_name_en ? ` · ${esc(item.shop_name_en)}` : ''}</div>
+          <div class="card-craft">${esc(craft)}${item.shop_name_en ? ` · ${esc(item.shop_name_en)}` : ''}${item.logo_flag === 'logo' || item.logo_flag === 'suspect' ? ` · <span class="logo-flag">${item.logo_flag === 'logo' ? '含水印/Logo' : '可疑水印'}</span>` : ''}</div>
           <div class="price-list">
             <div class="price-line dropship"><span class="price-label">Dropship</span><strong>$${fmt(p.drop)}</strong></div>
             <div class="price-line etsy"><span class="price-label">Etsy Retail</span><strong>$${fmt(p.retail)}</strong></div>
@@ -2790,6 +3123,12 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     rebuildShopPlan,
     groupItemsIntoShopsByCraft,
     normalizeCraftName,
+    scanLogoWatermarks,
+    deleteLogoFlaggedItems,
+    cropLogoFlaggedCorners,
+    clearLogoFlags,
+    closeLogoScanPanel,
+    analyzeImageLogoWatermark,
     getPrintLayout,
     pushUndo,
     renameMainCategory,

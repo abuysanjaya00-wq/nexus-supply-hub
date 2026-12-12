@@ -179,6 +179,35 @@
   #catalog-pro-root .shop-page-head strong { color: #0f172a; font-size: 15px; }
   #catalog-pro-root .card-craft { font-size: 11px; color: #0f766e; margin: -2px 0 6px; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
+  #catalog-pro-root .logo-flag { color: #b45309; font-weight: 700; }
+
+  /* ================= 水印/Logo 扫描面板 ================= */
+  #catalog-pro-root .logo-scan-panel {
+    position: fixed; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 24px));
+    max-height: min(58vh, 520px); overflow: auto; z-index: 1200;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18); padding: 12px 14px;
+  }
+  #catalog-pro-root .logo-scan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #catalog-pro-root .logo-scan-summary { margin: 8px 0; font-size: 13px; color: #334155; }
+  #catalog-pro-root .logo-scan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  #catalog-pro-root .logo-scan-actions button { font-size: 12px; }
+  #catalog-pro-root .logo-scan-list { display: flex; flex-direction: column; gap: 6px; }
+  #catalog-pro-root .logo-scan-row {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 6px 8px;
+    align-items: center; padding: 8px; border: 1px solid #f1f5f9; border-radius: 8px; background: #f8fafc;
+  }
+  #catalog-pro-root .logo-scan-row.logo { border-color: #fecaca; background: #fff7f7; }
+  #catalog-pro-root .logo-scan-row.suspect { border-color: #fde68a; background: #fffbeb; }
+  #catalog-pro-root .logo-scan-badge {
+    font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #fff; border: 1px solid #e2e8f0;
+  }
+  #catalog-pro-root .logo-scan-row.logo .logo-scan-badge { color: #b91c1c; border-color: #fecaca; }
+  #catalog-pro-root .logo-scan-row.suspect .logo-scan-badge { color: #b45309; border-color: #fde68a; }
+  #catalog-pro-root .logo-scan-title { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; color: #0f172a;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #catalog-pro-root .logo-scan-reason { grid-column: 1 / -1; font-size: 11px; color: #64748b; }
+  #catalog-pro-root .logo-scan-note { margin: 10px 0 0; font-size: 11px; color: #94a3b8; line-height: 1.5; }
 
   #catalog-pro-root .card { background: #fff; border-radius: 10px; padding: 11px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);
     transition: transform .25s, box-shadow .25s; position: relative; cursor: pointer; display: flex;
