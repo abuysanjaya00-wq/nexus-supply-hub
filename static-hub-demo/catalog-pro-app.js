@@ -1327,32 +1327,41 @@ function bulkSetSupplierWeight(supplierKey, weightKg, opts) {
     }
   });
 
-  // Keep shipping channel defaults aligned when applying a bulk weight.
+  // Shipping must follow the new weight. Default catalog channels are "fixed"
+  // (ignore item.weightKg), so bulk weight would otherwise leave 运费/报价 unchanged.
   try {
     ensureShippingChannels(APP_CFG);
-    if (key !== '__unlabeled__') {
-      if (!APP_CFG.shippingChannels[key]) {
-        const base = cloneShipChannel(APP_CFG.shippingChannels._default);
-        base.label = shortSupplierLabel(key) || key;
-        APP_CFG.shippingChannels[key] = base;
-      }
-      const ch = APP_CFG.shippingChannels[key];
-      ch.defaultWeightKg = kg;
-      if (opts.alsoFixed) {
-        ch.weightMode = 'fixed';
-        ch.forceWeightKg = kg;
-      } else if (ch.weightMode !== 'fixed') {
-        ch.weightMode = 'item';
-      }
-      ensureShippingChannels(APP_CFG);
-      saveCfg();
+    const channelKey = key === '__unlabeled__' ? '_default' : key;
+    if (!APP_CFG.shippingChannels[channelKey]) {
+      const base = cloneShipChannel(APP_CFG.shippingChannels._default);
+      base.label = channelKey === '_default'
+        ? '默认通道'
+        : (shortSupplierLabel(channelKey) || channelKey);
+      APP_CFG.shippingChannels[channelKey] = base;
     }
+    const ch = APP_CFG.shippingChannels[channelKey];
+    ch.defaultWeightKg = kg;
+    if (opts.alsoFixed) {
+      ch.weightMode = 'fixed';
+      ch.forceWeightKg = kg;
+    } else {
+      // Prefer per-item billing after writing SKU weights, so Dropship/运费重算.
+      ch.weightMode = 'item';
+      ch.forceWeightKg = kg;
+    }
+    if (channelKey === '_default') {
+      APP_CFG.defaultWeightKg = kg;
+      APP_CFG.forceShippingWeightKg = ch.weightMode === 'fixed' ? kg : 0;
+    }
+    ensureShippingChannels(APP_CFG);
+    saveCfg();
   } catch (e) { /* ignore */ }
 
   saveItems(true);
   renderPages();
   try { renderConfigPanel(); } catch (e) {}
-  toast(`已将「${key === '__unlabeled__' ? '未标注供应商' : shortSupplierLabel(key)}」${matches.length} 款统一设为 ${kg} kg`, 'ok', 4200);
+  const modeHint = opts.alsoFixed ? '固定计重' : '按单品重量计运费';
+  toast(`已将「${key === '__unlabeled__' ? '未标注供应商' : shortSupplierLabel(key)}」${matches.length} 款统一设为 ${kg} kg，并按${modeHint}重算运费/报价`, 'ok', 4800);
   return matches.length;
 }
 
@@ -1365,7 +1374,10 @@ function applySupplierBulkWeightFromInput(inputId, alsoFixed) {
 function applyCfgChannelBulkWeight() {
   const el = document.getElementById('cfgBulkWeightKg');
   const kg = el ? parseFloat(el.value) : NaN;
-  return bulkSetSupplierWeight(uiShipChannelKey, kg, { alsoFixed: false });
+  const ch = getShippingChannel(uiShipChannelKey);
+  // Match the open channel's mode: fixed → rewrite force kg; item → write SKU weights.
+  const alsoFixed = ch && ch.weightMode !== 'item';
+  return bulkSetSupplierWeight(uiShipChannelKey, kg, { alsoFixed });
 }
 
 function applyNamedSupplierBulkWeight(supplierKey, inputId, alsoFixed) {
@@ -2822,12 +2834,12 @@ function renderConfigPanel() {
           onchange="setShipChannelDefaultKg(this.value)"></div>
     </div>
     ${uiShipChannelKey !== '_default' ? `
-    <div class="config-item"><label>批量写入商品重量</label>
+    <div class="config-item"><label>批量写入商品重量并重算运费</label>
       <div class="ship-tier-actions">
         <input id="cfgBulkWeightKg" type="number" min="0.01" step="0.01" value="${num(ch.weightMode==='item'?ch.defaultWeightKg:ch.forceWeightKg,0.1)}" style="width:6.5rem">
-        <button type="button" class="fx-btn" onclick="applyCfgChannelBulkWeight()">写入该供应商全部商品</button>
+        <button type="button" class="fx-btn" onclick="applyCfgChannelBulkWeight()">写入全部商品并重算运费</button>
       </div>
-      <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:4px;">一键改写该供应链下所有 SKU 的重量字段，报价会按新重量重算。</div>
+      <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:4px;">同步改写该供应链全部 SKU 重量，并按当前通道计重方式更新运费 / Dropship。</div>
     </div>` : ''}
     <div class="config-item"><label>运费档位公式（可编辑）</label>
       <textarea class="ship-tier-editor" rows="7" spellcheck="false"
@@ -3767,7 +3779,7 @@ function renderPages() {
       html += `<div class="supplier-bulk-weight">
         <div class="supplier-bulk-weight-title">按供应商统一修改全部商品重量</div>
         <div class="supplier-bulk-weight-list">${rowsHtml || '<p class="supplier-bulk-weight-hint">暂无供应商</p>'}</div>
-        <p class="supplier-bulk-weight-hint">每家供应链单独填重量后点「统一重量」，会改写该供应商下全部 SKU。</p>
+        <p class="supplier-bulk-weight-hint">会写入该供应链全部 SKU 重量，并把物流通道切到「按单品重量」，运费与 Dropship 会一起重算。</p>
       </div>`;
     } else if (currentSupplier) {
       const sampleW = filtered[0] && num(filtered[0].item.weightKg, 0) > 0
@@ -3779,10 +3791,10 @@ function renderPages() {
           <label>重量 kg
             <input id="bulkSupplierWeightInput" type="number" min="0.01" step="0.01" value="${sampleW}">
           </label>
-          <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', false)">应用到 ${filtered.length} 款</button>
-          <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', true)">应用并设为通道固定计重</button>
+          <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', false)">应用到 ${filtered.length} 款并重算运费</button>
+          <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', true)">应用为通道固定计重</button>
         </div>
-        <p class="supplier-bulk-weight-hint">会写入每款商品的重量字段；可选同时把该供应商物流通道改为「固定计重」。</p>
+        <p class="supplier-bulk-weight-hint">默认按单品重量计运费；若选「固定计重」，该供应链全部款共用同一运费重量。</p>
       </div>`;
     }
     if (!filtered.length) {
