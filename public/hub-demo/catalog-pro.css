@@ -210,6 +210,15 @@
     content: "▶ "; font-size: 11px; color: #64748b;
   }
   #catalog-pro-root .product-info-fold[open] > summary::before { content: "▼ "; }
+  #catalog-pro-root .ship-tier-editor {
+    width: 100%; min-height: 110px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px; line-height: 1.45; border: 1px solid #cbd5e1; border-radius: 8px;
+    padding: 8px 10px; resize: vertical; background: #fff; color: #0f172a;
+  }
+  #catalog-pro-root .ship-tier-actions {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;
+  }
+  #catalog-pro-root .ship-tier-actions .fx-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
   #catalog-pro-root .logo-flag { color: #b45309; font-weight: 700; }
   #catalog-pro-root .logo-flag.zh { color: #b91c1c; }
   #catalog-pro-root .logo-scan-row.zh-text .logo-scan-badge { background: #fee2e2; color: #b91c1c; }

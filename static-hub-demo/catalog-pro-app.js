@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <details class=\"product-info-fold\" id=\"productInfoFold\">\n        <summary>📦 产品信息（供应商 / 工艺）</summary>\n        <div class=\"edit-attr-area\" style=\"margin-top:8px;\">\n          <label>🏪 供应商 / 商家</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n          </div>\n          <div class=\"attr-hint\">不在目录卡片上展示；点供应商目录或搜索可筛同一供应链</div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <label>🧵 工艺</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalCraft\" placeholder=\"工艺（可选）\" onchange=\"saveCraft()\" onblur=\"saveCraft()\">\n          </div>\n        </div>\n      </details>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <details class=\"product-info-fold\" id=\"productInfoFold\">\n        <summary>📦 产品信息（供应商 / 工艺）</summary>\n        <div class=\"edit-attr-area\" style=\"margin-top:8px;\">\n          <label>🏪 供应商 / 商家</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n          </div>\n          <div class=\"attr-hint\">不在目录卡片上展示；点供应商目录或搜索可筛同一供应链</div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <label>🧵 工艺</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalCraft\" placeholder=\"工艺（可选）\" onchange=\"saveCraft()\" onblur=\"saveCraft()\">\n          </div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <button type=\"button\" class=\"btn-save-cat\" onclick=\"openShipChannelForModalItem()\">✈️ 为此供应商配置物流公式</button>\n          <div class=\"attr-hint\">打开参数设置中的物流价格通道，可按供应链设置不同计重与档位</div>\n        </div>\n      </details>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -61,6 +61,18 @@ const BIN_TIERS = [
   { name:'一层一位', size:'1830*600*615', priceMonth:50, priceDay:1.67 }
 ];
 
+const DEFAULT_SHIP_CHANNEL = {
+  label: '默认通道',
+  shipCountry: 'US',
+  shipMonth: '2026-12',
+  // fixed = 全通道统一计重；item = 按单品重量（缺省用 defaultWeightKg）
+  weightMode: 'fixed',
+  forceWeightKg: 0.1,
+  defaultWeightKg: 0.1,
+  // null → 用内置 SHIPPING_ZONES；数组 → 可编辑公式档位
+  customTiers: null,
+};
+
 const DEFAULT_PRICING_CONFIG = {
   exchangeRate: 6.69,   // 内置基准值（离线兜底）；联网时由实时汇率接口覆盖
   miscFeeRmb: 0, // 去掉杂费
@@ -68,6 +80,8 @@ const DEFAULT_PRICING_CONFIG = {
   forceShippingWeightKg: 0.1, // 画册运费统一按 100g 计，不读单品实际重量
   shipCountry: 'US',
   shipMonth: '2026-12',
+  /** Per supply-chain shipping formula channels. Key `_default` = global fallback. */
+  shippingChannels: { _default: JSON.parse(JSON.stringify(DEFAULT_SHIP_CHANNEL)) },
   warehouse: {
     enabled: true, binTiers: BIN_TIERS, defaultBin: '中盒', itemsPerBin: 1,
     turnoverDays: 45, freeDaysFirst50: 60, freeDaysAfter50: 7,
@@ -87,6 +101,9 @@ const DEFAULT_PRICING_CONFIG = {
   fxAutoRefresh: true
 };
 
+/** Which shipping channel is open in 参数设置. */
+let uiShipChannelKey = '_default';
+
 function num(v, dflt = 0) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : dflt;
   const n = parseFloat(String(v == null ? '' : v).replace(/[,，\s¥$￥%]/g, ''));
@@ -101,9 +118,98 @@ function getTiers(cc, month) {
   const ms = Object.keys(z.months).sort(); return z.months[ms[ms.length - 1]] || [];
 }
 
-function calcShippingFee(weightKg, countryCode, month) {
+function cloneShipChannel(src) {
+  return JSON.parse(JSON.stringify(src || DEFAULT_SHIP_CHANNEL));
+}
+
+/** Ensure shippingChannels exists; seed `_default` from legacy top-level fields. */
+function ensureShippingChannels(cfg) {
+  const c = cfg || APP_CFG;
+  if (!c.shippingChannels || typeof c.shippingChannels !== 'object') c.shippingChannels = {};
+  if (!c.shippingChannels._default || typeof c.shippingChannels._default !== 'object') {
+    const forced = c.forceShippingWeightKg;
+    c.shippingChannels._default = cloneShipChannel({
+      label: '默认通道',
+      shipCountry: c.shipCountry || 'US',
+      shipMonth: c.shipMonth || '2026-12',
+      weightMode: (forced === 0 || forced === '0') ? 'item' : 'fixed',
+      forceWeightKg: num(forced, 0.1) || 0.1,
+      defaultWeightKg: num(c.defaultWeightKg, 0.1) || 0.1,
+      customTiers: null,
+    });
+  }
+  const d = c.shippingChannels._default;
+  if (!d.label) d.label = '默认通道';
+  if (!d.shipCountry) d.shipCountry = c.shipCountry || 'US';
+  if (!d.shipMonth) d.shipMonth = listMonths(d.shipCountry).pop() || c.shipMonth || '2026-12';
+  if (d.weightMode !== 'item' && d.weightMode !== 'fixed') d.weightMode = 'fixed';
+  if (!(num(d.forceWeightKg, 0) > 0)) d.forceWeightKg = 0.1;
+  if (!(num(d.defaultWeightKg, 0) > 0)) d.defaultWeightKg = 0.1;
+  // Keep legacy top-level fields in sync with default channel.
+  c.shipCountry = d.shipCountry;
+  c.shipMonth = d.shipMonth;
+  c.defaultWeightKg = d.defaultWeightKg;
+  c.forceShippingWeightKg = d.weightMode === 'fixed' ? d.forceWeightKg : 0;
+  return c;
+}
+
+function listShippingChannelKeys(cfg) {
+  const c = ensureShippingChannels(cfg || APP_CFG);
+  const keys = Object.keys(c.shippingChannels || {});
+  keys.sort((a, b) => {
+    if (a === '_default') return -1;
+    if (b === '_default') return 1;
+    return String(a).localeCompare(String(b), 'zh');
+  });
+  return keys;
+}
+
+function getShippingChannel(key, cfg) {
+  const c = ensureShippingChannels(cfg || APP_CFG);
+  const k = key || '_default';
+  if (!c.shippingChannels[k]) return cloneShipChannel(c.shippingChannels._default);
+  return c.shippingChannels[k];
+}
+
+/** Resolve channel for an item: supplier-specific override → `_default`. */
+function resolveShippingChannel(item, cfg) {
+  const c = ensureShippingChannels(cfg || APP_CFG);
+  let supplier = '';
+  try { supplier = item ? supplierOfItem(item) : ''; } catch (e) { supplier = ''; }
+  if (supplier && supplier !== '未标注供应链' && c.shippingChannels[supplier]) {
+    return { key: supplier, channel: c.shippingChannels[supplier] };
+  }
+  return { key: '_default', channel: c.shippingChannels._default };
+}
+
+function shippingWeightForChannel(item, channel, cfg) {
+  const ch = channel || DEFAULT_SHIP_CHANNEL;
+  const fallback = num(ch.defaultWeightKg, num((cfg || APP_CFG).defaultWeightKg, 0.1)) || 0.1;
+  if (ch.weightMode === 'item') {
+    const w = num(item && item.weightKg, 0);
+    return w > 0 ? w : fallback;
+  }
+  return num(ch.forceWeightKg, fallback) || fallback;
+}
+
+function getChannelTiers(channel) {
+  const ch = channel || DEFAULT_SHIP_CHANNEL;
+  if (Array.isArray(ch.customTiers) && ch.customTiers.length) {
+    return ch.customTiers
+      .map((t) => ({ max: num(t.max), ratePerKg: num(t.ratePerKg), handling: num(t.handling) }))
+      .filter((t) => t.max > 0)
+      .sort((a, b) => a.max - b.max);
+  }
+  return getTiers(ch.shipCountry || 'US', ch.shipMonth).map((t) => ({
+    max: num(t.max), ratePerKg: num(t.ratePerKg), handling: num(t.handling),
+  }));
+}
+
+function calcShippingFee(weightKg, countryCode, month, customTiers) {
   const cc = countryCode || 'US', z = SHIPPING_ZONES[cc], w = num(weightKg, 0);
-  const tiers = getTiers(cc, month);
+  const tiers = (Array.isArray(customTiers) && customTiers.length)
+    ? customTiers
+    : getTiers(cc, month);
   const usedMonth = (month && z && z.months[month]) ? month : (z ? Object.keys(z.months).sort().pop() : '');
   if (w <= 0 || !tiers.length) return { fee:0, tier:null, overLimit:false, country:cc, month:usedMonth, breakdown:'无重量' };
   const sorted = [...tiers].sort((a,b) => num(a.max) - num(b.max));
@@ -175,20 +281,27 @@ function calcOrderHandlingFee(wh) {
 
 function calcPricing(item, cfg) {
   const c = Object.assign({}, DEFAULT_PRICING_CONFIG, cfg || {});
+  if (cfg && cfg.shippingChannels) c.shippingChannels = cfg.shippingChannels;
+  ensureShippingChannels(c);
   const e = Object.assign({}, DEFAULT_PRICING_CONFIG.etsy, (cfg && cfg.etsy) || {});
   const wh = Object.assign({}, DEFAULT_PRICING_CONFIG.warehouse, (cfg && cfg.warehouse) || {});
 
   const rawPrice = num(item && item.rawPrice, 0);
-  // Catalog album: freight always at fixed 100g unless forceShippingWeightKg is explicitly 0.
-  const forcedShipKg = c.forceShippingWeightKg;
-  const weightKg = (forcedShipKg === 0 || forcedShipKg === '0')
-    ? num(item && item.weightKg, c.defaultWeightKg)
-    : num(forcedShipKg, num(c.defaultWeightKg, 0.1)) || 0.1;
+  const resolved = resolveShippingChannel(item, c);
+  const channel = resolved.channel || c.shippingChannels._default;
+  const weightKg = shippingWeightForChannel(item, channel, c);
+  const useCustom = Array.isArray(channel.customTiers) && channel.customTiers.length > 0;
+  const channelTiers = useCustom ? getChannelTiers(channel) : null;
   const rate = num(c.exchangeRate, 6.69) || 6.69;
   const misc = num(c.miscFeeRmb, 0);
   const mult = num(c.retailMultiplier, 1);
 
-  const ship = calcShippingFee(weightKg, c.shipCountry, c.shipMonth);
+  const ship = calcShippingFee(
+    weightKg,
+    channel.shipCountry || c.shipCountry,
+    channel.shipMonth || c.shipMonth,
+    channelTiers,
+  );
   const store = calcStorageFee(item, wh);
   const orderFee = calcOrderHandlingFee(wh);
 
@@ -222,6 +335,10 @@ function calcPricing(item, cfg) {
 
   return {
     rawPrice, weightKg, rate, misc, retailMultiplier: mult,
+    shippingChannelKey: resolved.key,
+    shippingChannelLabel: channel.label || (resolved.key === '_default' ? '默认通道' : resolved.key),
+    shippingWeightMode: channel.weightMode || 'fixed',
+    shippingUsesCustomTiers: !!useCustom,
     shippingFee: ship.fee, shippingTier: ship.tier, shippingOverLimit: ship.overLimit,
     shippingBreakdown: ship.breakdown, shippingCountry: ship.country, shippingMonth: ship.month,
     shippingZoneName: (SHIPPING_ZONES[ship.country]||{}).nameCn || ship.country,
@@ -2180,12 +2297,13 @@ function loadState() {
     if (s) APP_CFG = deepMerge(JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)), JSON.parse(s));
   } catch (e) { APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)); }
 
-  // Migrate: catalog shipping weight locked to 100g for all SKUs.
+  // Migrate / seed editable shipping channels (per supply-chain formulas).
   let cfgDirty = false;
-  if (num(APP_CFG.forceShippingWeightKg, -1) !== 0.1 || num(APP_CFG.defaultWeightKg, 0) !== 0.1) {
-    APP_CFG.forceShippingWeightKg = 0.1;
-    APP_CFG.defaultWeightKg = 0.1;
+  if (!APP_CFG.shippingChannels || !APP_CFG.shippingChannels._default) {
+    ensureShippingChannels(APP_CFG);
     cfgDirty = true;
+  } else {
+    ensureShippingChannels(APP_CFG);
   }
   // Migrate: no team commission; dropship = 70% of retail.
   if (num(APP_CFG.commissionPct, -1) !== 0 || Math.abs(num(APP_CFG.dropRate, 0) - 0.7) > 1e-9) {
@@ -2401,18 +2519,149 @@ async function maybeRefreshFx() {
   await fetchLiveRate(false);
 }
 
+
+function selectShipChannel(key) {
+  uiShipChannelKey = key || '_default';
+  if (!APP_CFG.shippingChannels[uiShipChannelKey] && uiShipChannelKey !== '_default') {
+    ensureShippingChannels(APP_CFG);
+  }
+  renderConfigPanel();
+}
+
+function upsertShipChannelForSupplier(supplierName) {
+  ensureShippingChannels(APP_CFG);
+  const name = normalizeSupplierName(supplierName);
+  if (!name || name === '未标注供应链') return toast('请先选择有效供应商', 'warn');
+  if (!APP_CFG.shippingChannels[name]) {
+    const base = cloneShipChannel(APP_CFG.shippingChannels._default);
+    base.label = shortSupplierLabel(name) || name;
+    APP_CFG.shippingChannels[name] = base;
+  }
+  uiShipChannelKey = name;
+  saveCfg();
+  renderConfigPanel();
+  toast(`已打开物流通道：${name}`, 'ok', 2600);
+}
+
+function deleteShipChannel(key) {
+  if (!key || key === '_default') return toast('默认通道不能删除', 'warn');
+  if (!APP_CFG.shippingChannels || !APP_CFG.shippingChannels[key]) return;
+  if (!confirm(`删除供应链「${key}」的物流公式通道？将回退到默认通道。`)) return;
+  delete APP_CFG.shippingChannels[key];
+  if (uiShipChannelKey === key) uiShipChannelKey = '_default';
+  saveCfg();
+  renderConfigPanel();
+  renderPages();
+  toast('已删除通道', 'ok');
+}
+
+function updateActiveShipChannel(patch) {
+  ensureShippingChannels(APP_CFG);
+  const key = uiShipChannelKey || '_default';
+  if (!APP_CFG.shippingChannels[key]) {
+    APP_CFG.shippingChannels[key] = cloneShipChannel(APP_CFG.shippingChannels._default);
+  }
+  Object.assign(APP_CFG.shippingChannels[key], patch || {});
+  ensureShippingChannels(APP_CFG);
+  saveCfg();
+  renderConfigPanel();
+  renderPages();
+}
+
+function setShipChannelCountry(cc) {
+  const months = listMonths(cc);
+  updateActiveShipChannel({ shipCountry: cc, shipMonth: months[months.length - 1] || APP_CFG.shipMonth });
+}
+
+function setShipChannelWeightMode(mode) {
+  updateActiveShipChannel({ weightMode: mode === 'item' ? 'item' : 'fixed' });
+}
+
+function setShipChannelForceKg(v) {
+  const kg = Math.max(0.01, num(v, 0.1));
+  updateActiveShipChannel({ forceWeightKg: kg, weightMode: 'fixed' });
+}
+
+function setShipChannelDefaultKg(v) {
+  updateActiveShipChannel({ defaultWeightKg: Math.max(0.01, num(v, 0.1)) });
+}
+
+function copyBuiltinTiersToChannel() {
+  ensureShippingChannels(APP_CFG);
+  const ch = getShippingChannel(uiShipChannelKey);
+  const tiers = getTiers(ch.shipCountry || 'US', ch.shipMonth).map((t) => ({
+    max: num(t.max), ratePerKg: num(t.ratePerKg), handling: num(t.handling),
+  }));
+  updateActiveShipChannel({ customTiers: tiers });
+  toast('已载入内置档位，可直接改数字', 'ok', 2600);
+}
+
+function clearShipChannelCustomTiers() {
+  updateActiveShipChannel({ customTiers: null });
+  toast('已恢复使用内置线路价表', 'ok', 2200);
+}
+
+function setShipChannelTierFromText(text) {
+  const lines = String(text || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const tiers = [];
+  for (const line of lines) {
+    // max,ratePerKg,handling  or  max kg | rate | handling
+    const m = line.match(/(\d+(?:\.\d+)?)\s*[,|，\t ]\s*(\d+(?:\.\d+)?)\s*[,|，\t ]\s*(\d+(?:\.\d+)?)/);
+    if (!m) continue;
+    tiers.push({ max: num(m[1]), ratePerKg: num(m[2]), handling: num(m[3]) });
+  }
+  if (!tiers.length) return toast('格式：每行「上限kg, 单价¥/kg, 操作费¥」', 'warn', 4000);
+  tiers.sort((a, b) => a.max - b.max);
+  updateActiveShipChannel({ customTiers: tiers });
+  toast(`已保存 ${tiers.length} 档物流公式`, 'ok', 2600);
+}
+
+function shipChannelTierText(channel) {
+  const tiers = getChannelTiers(channel);
+  return tiers.map((t) => `${t.max},${t.ratePerKg},${t.handling}`).join('\n');
+}
+
 function renderConfigPanel() {
   const wrap = $cpro('configWrap');
+  if (!wrap) return;
+  ensureShippingChannels(APP_CFG);
   const c = APP_CFG, e = c.etsy, w = c.warehouse;
-  const months = listMonths(c.shipCountry);
+  const channelKeys = listShippingChannelKeys(c);
+  if (!channelKeys.includes(uiShipChannelKey)) uiShipChannelKey = '_default';
+  const ch = getShippingChannel(uiShipChannelKey, c);
+  const months = listMonths(ch.shipCountry || c.shipCountry);
   const countryOpts = Object.keys(SHIPPING_ZONES).map(k =>
-    `<option value="${k}" ${k===c.shipCountry?'selected':''}>${SHIPPING_ZONES[k].nameCn} (${k})</option>`).join('');
-  const monthOpts = months.map(m => `<option value="${m}" ${m===c.shipMonth?'selected':''}>${m}</option>`).join('');
+    `<option value="${k}" ${k===(ch.shipCountry||c.shipCountry)?'selected':''}>${SHIPPING_ZONES[k].nameCn} (${k})</option>`).join('');
+  const monthOpts = months.map(m => `<option value="${m}" ${m===(ch.shipMonth||c.shipMonth)?'selected':''}>${m}</option>`).join('');
+  const channelOpts = channelKeys.map((k) => {
+    const row = c.shippingChannels[k] || {};
+    const label = k === '_default' ? '默认通道' : (row.label || shortSupplierLabel(k) || k);
+    return `<option value="${esc(k)}" ${k===uiShipChannelKey?'selected':''}>${esc(label)}${k==='_default'?'':` · ${esc(k)}`}</option>`;
+  }).join('');
+  const supplierOptions = (() => {
+    const seen = new Set();
+    (parsedItems || []).forEach((it) => {
+      const s = supplierOfItem(it);
+      if (s && s !== '未标注供应链') seen.add(s);
+    });
+    return Array.from(seen).sort((a, b) => a.localeCompare(b, 'zh'));
+  })();
+  const addSupplierOpts = supplierOptions
+    .filter((s) => !c.shippingChannels[s])
+    .map((s) => `<option value="${esc(s)}">${esc(shortSupplierLabel(s))} · ${esc(s)}</option>`)
+    .join('');
   const bgOpts = [['bg-white','纯白'],['bg-gray','浅灰'],['bg-blue','莫兰迪灰蓝'],['bg-beige','暖米色'],['bg-gradient','高级渐变']]
     .map(([v,t]) => `<option value="${v}" ${v===SETTINGS.bgStyle?'selected':''}>${t}</option>`).join('');
-
-  // 预估利润率
-  const demo = calcPricing({ rawPrice: 30, weightKg: 0.3, volumeCm3: 2000, dimsCm:[20,12,8], skuIndex: 1 }, c);
+  const tiersText = shipChannelTierText(ch);
+  const demoItem = {
+    rawPrice: 30,
+    weightKg: ch.weightMode === 'item' ? 0.3 : num(ch.forceWeightKg, 0.1),
+    volumeCm3: 2000,
+    dimsCm: [20, 12, 8],
+    skuIndex: 1,
+    supplier: uiShipChannelKey === '_default' ? '' : uiShipChannelKey,
+  };
+  const demo = calcPricing(demoItem, c);
 
   wrap.innerHTML = `
   <div class="config-section">
@@ -2456,19 +2705,56 @@ function renderConfigPanel() {
   </div>
 
   <div class="config-section">
-    <h4>✈️ 物流线路</h4>
+    <h4>✈️ 物流价格通道</h4>
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 10px;font-size:11.5px;line-height:1.55;color:#1e40af;margin-bottom:8px;">
+      可为<strong>不同供应链</strong>建独立运费公式（计重方式 + 档位）。未单独配置的供应商走「默认通道」。
+    </div>
+    <div class="config-item"><label>当前编辑通道</label>
+      <select onchange="selectShipChannel(this.value)">${channelOpts}</select></div>
+    <div class="inline-2">
+      <div class="config-item"><label>新增供应链通道</label>
+        <select onchange="if(this.value){upsertShipChannelForSupplier(this.value);this.value='';}">
+          <option value="">选择供应商…</option>
+          ${addSupplierOpts || '<option value="" disabled>暂无新的供应商</option>'}
+        </select></div>
+      <div class="config-item"><label>操作</label>
+        <button type="button" class="fx-btn" ${uiShipChannelKey==='_default'?'disabled':''}
+          onclick="deleteShipChannel(${A(uiShipChannelKey)})">删除此通道</button></div>
+    </div>
     <div class="inline-2">
       <div class="config-item"><label>目的国</label>
-        <select onchange="APP_CFG.shipCountry=this.value;APP_CFG.shipMonth=listMonths(this.value).pop();saveCfg();renderConfigPanel();renderPages()">${countryOpts}</select></div>
+        <select onchange="setShipChannelCountry(this.value)">${countryOpts}</select></div>
       <div class="config-item"><label>价格月份</label>
-        <select onchange="APP_CFG.shipMonth=this.value;saveCfg();renderPages()">${monthOpts}</select></div>
+        <select onchange="updateActiveShipChannel({shipMonth:this.value})">${monthOpts}</select></div>
     </div>
-    <div class="config-item"><label>运费计重（统一）</label>
-      <input type="text" value="100g（0.1 kg）— 全部商品统一" disabled style="opacity:.85;cursor:not-allowed"></div>
-    <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">
-      画册运费已统一按 <b>100g</b> 计算，不再使用单品填写重量。
-      ${SHIPPING_ZONES[c.shipCountry] ? `<br>${SHIPPING_ZONES[c.shipCountry].nameCn} · 时效 ${SHIPPING_ZONES[c.shipCountry].eta} 工作日` : ''}
-      ${SHIPPING_ZONES[c.shipCountry] && SHIPPING_ZONES[c.shipCountry].note ? `<br>⚠️ ${esc(SHIPPING_ZONES[c.shipCountry].note)}` : ''}
+    <div class="config-item"><label>计重方式</label>
+      <select onchange="setShipChannelWeightMode(this.value)">
+        <option value="fixed" ${ch.weightMode!=='item'?'selected':''}>统一固定重量（适合轻小件）</option>
+        <option value="item" ${ch.weightMode==='item'?'selected':''}>按单品重量（缺省用下方默认重量）</option>
+      </select></div>
+    <div class="inline-2">
+      <div class="config-item"><label>固定计重 kg</label>
+        <input type="number" min="0.01" step="0.01" value="${num(ch.forceWeightKg,0.1)}"
+          ${ch.weightMode==='item'?'disabled':''}
+          onchange="setShipChannelForceKg(this.value)"></div>
+      <div class="config-item"><label>缺省重量 kg</label>
+        <input type="number" min="0.01" step="0.01" value="${num(ch.defaultWeightKg,0.1)}"
+          onchange="setShipChannelDefaultKg(this.value)"></div>
+    </div>
+    <div class="config-item"><label>运费档位公式（可编辑）</label>
+      <textarea class="ship-tier-editor" rows="7" spellcheck="false"
+        placeholder="每行：上限kg,单价¥/kg,操作费¥">${esc(tiersText)}</textarea>
+      <div class="ship-tier-actions">
+        <button type="button" class="fx-btn" onclick="setShipChannelTierFromText(this.parentNode.previousElementSibling.value)">💾 保存档位</button>
+        <button type="button" class="fx-btn" onclick="copyBuiltinTiersToChannel()">载入内置价表</button>
+        <button type="button" class="fx-btn" onclick="clearShipChannelCustomTiers()">恢复内置</button>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:4px;">
+        公式：<b>运费 ¥ = 单价×计重kg + 操作费</b>。当前通道
+        ${ch.customTiers && ch.customTiers.length ? '使用<strong>自定义档位</strong>' : '使用<strong>内置线路价表</strong>'}。
+        ${SHIPPING_ZONES[ch.shipCountry] ? `<br>${SHIPPING_ZONES[ch.shipCountry].nameCn} · 时效 ${SHIPPING_ZONES[ch.shipCountry].eta} 工作日` : ''}
+        ${SHIPPING_ZONES[ch.shipCountry] && SHIPPING_ZONES[ch.shipCountry].note ? `<br>⚠️ ${esc(SHIPPING_ZONES[ch.shipCountry].note)}` : ''}
+      </div>
     </div>
   </div>
 
@@ -2541,7 +2827,7 @@ function renderConfigPanel() {
     </div>
     <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">当前默认：代发 = 零售 × 70%，团队佣金 0%。</div>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:11.5px;line-height:1.7;color:#475569;margin-top:6px;">
-      <b>样例试算</b>（拿货 ¥30 / 0.3kg）：<br>
+      <b>样例试算</b>（拿货 ¥30 · 当前通道计重）：<br>
       总成本 ¥${demo.totalCostRmb} × ${num(c.retailMultiplier,1).toFixed(2)} → 零售 $${demo.retail} · 代发 $${demo.drop}<br>
       <span style="color:${demo.myProfit>=0?'#059669':'#dc2626'};font-weight:700;">我的净利 $${demo.myProfit}（${demo.myMarginPct}%）</span>
       · 店主毛利 $${demo.resellerProfit}（${demo.resellerMarginPct}%）
@@ -3477,13 +3763,16 @@ function renderModalPrice(item) {
   const p = calcPricing(item, APP_CFG);
   const box = $cpro('modalPriceBox');
 
+  const weightLabel = p.shippingWeightMode === 'item'
+    ? `单品计重 ${p.weightKg}kg`
+    : `通道固定 ${p.weightKg}kg`;
   const shipSub = p.shippingTier
-    ? `${p.shippingZoneName} ${p.shippingMonth} · 统一100g · ¥${p.shippingTier.ratePerKg}/kg×${p.weightKg}kg + ¥${p.shippingTier.handling}`
-    : `${p.shippingZoneName} · 统一100g`;
+    ? `${p.shippingChannelLabel || '默认通道'} · ${p.shippingZoneName} ${p.shippingMonth} · ${weightLabel} · ¥${p.shippingTier.ratePerKg}/kg×${p.weightKg}kg + ¥${p.shippingTier.handling}${p.shippingUsesCustomTiers ? ' · 自定义档' : ''}`
+    : `${p.shippingChannelLabel || '默认通道'} · ${p.shippingZoneName} · ${weightLabel}`;
 
   const attrHint = $cpro('attrHint');
   if (attrHint) {
-    const parts = [`重量 ${p.weightKg}kg`];
+    const parts = [`计重 ${p.weightKg}kg`, `通道 ${p.shippingChannelLabel || '默认'}`];
     if (p.storageBin) parts.push(`库位 ${p.storageBin.name}`);
     if (p.shippingTier) parts.push(`物流档 ≤${p.shippingTier.max}kg`);
     if (p.storageNotes.length) parts.push(p.storageNotes.join('；'));
@@ -3613,6 +3902,21 @@ function saveCraft() {
 }
 
 /** Open supplier directory focused on one supply chain. */
+function openShipChannelForModalItem() {
+  if (currentModalIndex < 0) return toast('请先打开商品', 'warn');
+  const it = parsedItems[currentModalIndex];
+  if (!it) return;
+  const name = supplierOfItem(it);
+  if (!name || name === '未标注供应链') return toast('请先填写供应商名称', 'warn');
+  upsertShipChannelForSupplier(name);
+  try {
+    const details = $cpro('settingsDetails');
+    if (details) details.open = true;
+  } catch (e) {}
+  try { closeModal(); } catch (e) {}
+}
+
+
 function filterBySupplier(name) {
   const q = String(name || '').trim();
   if (q && !isJunkSupplierLabel(q) && q !== '未标注供应链') {
@@ -4517,6 +4821,24 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     calcOrderHandlingFee,
     calcPricing,
     calcShippingFee,
+    getChannelTiers,
+    shippingWeightForChannel,
+    openShipChannelForModalItem,
+    setShipChannelTierFromText,
+    clearShipChannelCustomTiers,
+    copyBuiltinTiersToChannel,
+    setShipChannelDefaultKg,
+    setShipChannelForceKg,
+    setShipChannelWeightMode,
+    setShipChannelCountry,
+    updateActiveShipChannel,
+    deleteShipChannel,
+    upsertShipChannelForSupplier,
+    selectShipChannel,
+    resolveShippingChannel,
+    getShippingChannel,
+    listShippingChannelKeys,
+    ensureShippingChannels,
     calcStorageFee,
     clearDropIndicator,
     cloneTree,
