@@ -622,8 +622,14 @@ th { color: var(--muted); font-size: 0.74rem; font-weight: 700; }
 }
 
 @media print {
-  .sidebar, .sidebar-foot, .menu-btn, .no-print, .top .pill { display: none !important; }
-  .app { display: block; }
-  .main { padding: 0; }
-  .panel { box-shadow: none; }
+  .atmosphere, .sidebar, .sidebar-foot, .menu-btn, .no-print, .top, .top .pill { display: none !important; }
+  html, body, #root, .app, .main, .view, .catalog-pro-host {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .app { display: block !important; }
+  .main { padding: 0 !important; margin: 0 !important; }
+  .panel { box-shadow: none; border: none; }
 }
