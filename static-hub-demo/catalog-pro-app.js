@@ -1603,18 +1603,28 @@ function renderSupplierDirectory() {
   html += rows.map((r) => {
     const short = shortSupplierLabel(r.name);
     const showShort = short !== r.name;
-    return `<button type="button" class="shop-plan-item ${currentSupplier === r.name ? 'active' : ''}" onclick="switchSupplier(${A(r.name)})" title="${esc(r.name)}">
-      <span class="shop-plan-name">
-        <strong>${esc(short)}</strong>
-        ${showShort ? `<small class="supplier-full-name">${esc(r.name)}</small>` : ''}
-        <small>${r.count} 款</small>
-      </span>
-    </button>`;
+    const shopN = Math.max(1, Math.ceil(Number(r.count || 0) / SHOP_MAX_PRODUCTS));
+    return `<div class="supplier-rail-row ${currentSupplier === r.name ? 'is-active' : ''}">
+      <button type="button" class="shop-plan-item ${currentSupplier === r.name ? 'active' : ''}" onclick="switchSupplier(${A(r.name)})" title="${esc(r.name)}">
+        <span class="shop-plan-name">
+          <strong>${esc(short)}</strong>
+          ${showShort ? `<small class="supplier-full-name">${esc(r.name)}</small>` : ''}
+          <small>${r.count} 款 · 约 ${shopN} 店</small>
+        </span>
+      </button>
+      <button type="button" class="supplier-shop-plan-btn" title="为本供应链规划店铺（每店 ${SHOP_MAX_PRODUCTS} 款）"
+        onclick="event.stopPropagation(); planOneSupplierShops(${A(r.name)})">店铺规划</button>
+    </div>`;
   }).join('');
   if (unlabeled > 0) {
-    html += `<button type="button" class="shop-plan-item ${currentSupplier === '__unlabeled__' ? 'active' : ''}" onclick="switchSupplier('__unlabeled__')">
-      <span class="shop-plan-name"><strong>未标注供应商</strong><small>${unlabeled} 款</small></span>
-    </button>`;
+    const shopN = Math.max(1, Math.ceil(Number(unlabeled) / SHOP_MAX_PRODUCTS));
+    html += `<div class="supplier-rail-row ${currentSupplier === '__unlabeled__' ? 'is-active' : ''}">
+      <button type="button" class="shop-plan-item ${currentSupplier === '__unlabeled__' ? 'active' : ''}" onclick="switchSupplier('__unlabeled__')">
+        <span class="shop-plan-name"><strong>未标注供应商</strong><small>${unlabeled} 款 · 约 ${shopN} 店</small></span>
+      </button>
+      <button type="button" class="supplier-shop-plan-btn" title="为未标注商品规划店铺"
+        onclick="event.stopPropagation(); planOneSupplierShops('__unlabeled__')">店铺规划</button>
+    </div>`;
   }
   html += `<div class="shop-plan-hint">供应商店铺规划：同一供应链不混店，超过 <strong>${SHOP_MAX_PRODUCTS}</strong> 款自动拆店。</div>
   <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()">按供应商规划店铺（${SHOP_MAX_PRODUCTS}/店）</button>`;
@@ -1694,6 +1704,167 @@ function planSupplierShops() {
     plan,
     `已按供应商拆成 ${plan.shops.length} 个店铺（${supplierCount} 家供应链 · 每店最多 ${SHOP_MAX_PRODUCTS} 款 · 最大 ${maxCount} 款）`,
   );
+}
+
+function itemsMatchingSupplierKey(supplierKey) {
+  const key = supplierKey || '';
+  const out = [];
+  parsedItems.forEach((it, idx) => {
+    if (!it) return;
+    const s = supplierOfItem(it);
+    if (key === '__unlabeled__') {
+      if (s && s !== '未标注供应链' && !isJunkSupplierLabel(s)) return;
+    } else if (s !== key) {
+      return;
+    }
+    out.push({ it, idx });
+  });
+  return out;
+}
+
+/** Build 100/shop slices for a single supply chain (absolute parsedItems indexes). */
+function buildShopsForOneSupplier(supplierKey, maxPerShop) {
+  const max = Math.min(SHOP_MAX_PRODUCTS, Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS));
+  const raw = itemsMatchingSupplierKey(supplierKey);
+  if (!raw.length) return [];
+  const list = raw.slice().sort((a, b) => {
+    const ca = `${a.it.categoryL1 || ''}|${a.it.categoryL2 || ''}`;
+    const cb = `${b.it.categoryL1 || ''}|${b.it.categoryL2 || ''}`;
+    const cCmp = ca.localeCompare(cb, 'zh');
+    if (cCmp) return cCmp;
+    const ta = String(a.it.title || '');
+    const tb = String(b.it.title || '');
+    const tCmp = ta.localeCompare(tb, 'zh');
+    if (tCmp) return tCmp;
+    return num(a.it._seq, a.idx) - num(b.it._seq, b.idx);
+  });
+  const supplierName = supplierKey === '__unlabeled__' ? '未标注供应链' : supplierKey;
+  const shortZh = supplierName === '未标注供应链'
+    ? '未标注供应商'
+    : (shortSupplierLabel(supplierName) || supplierName);
+  const sampleTitles = list.map(({ it }) => it && it.title).filter(Boolean);
+  const enBase = supplierName === '未标注供应链'
+    ? 'Unsorted Supply'
+    : englishBrandFromLabel(shortZh, sampleTitles);
+  const parts = Math.max(1, Math.ceil(list.length / max));
+  const shops = [];
+  for (let p = 0; p < parts; p += 1) {
+    const slice = list.slice(p * max, (p + 1) * max);
+    const part = p + 1;
+    const nameEn = parts > 1 ? `${enBase} ${part}` : enBase;
+    const nameZh = parts > 1 ? `${shortZh} · ${part}/${parts}` : shortZh;
+    const themeHint = inferShopThemeFromTitle(sampleTitles[0] || '');
+    shops.push({
+      id: shopSlug(`supplier-${supplierName}`, part),
+      themeKey: `supplier__${supplierName}`,
+      themeZh: shortZh,
+      themeEn: enBase,
+      materialKey: themeHint.materialKey || 'mixed',
+      materialZh: themeHint.materialZh || '',
+      materialEn: themeHint.materialEn || '',
+      supplier: supplierName === '未标注供应链' ? '' : supplierName,
+      categoryKey: `supplier__${supplierName}`,
+      categoryL1: shortZh,
+      categoryL2: shortZh,
+      craft: shortZh,
+      groupBy: 'supplier',
+      part,
+      parts,
+      nameEn,
+      nameZh,
+      count: slice.length,
+      itemSeqs: slice.map(({ it, idx }) => (it._seq != null ? it._seq : `idx:${idx}`)),
+      itemIndexes: slice.map(({ idx }) => idx),
+    });
+  }
+  return shops;
+}
+
+function sameSupplierShop(shop, supplierKey) {
+  if (!shop) return false;
+  if (supplierKey === '__unlabeled__') {
+    return !shop.supplier || shop.themeKey === 'supplier__未标注供应链';
+  }
+  return shop.supplier === supplierKey || shop.themeKey === `supplier__${supplierKey}`;
+}
+
+/**
+ * Plan shops for ONE supply chain (100/shop), merge into the current supplier plan,
+ * and open the first new shop. Keeps other suppliers' shops when already in supplier mode.
+ */
+function planOneSupplierShops(supplierKey) {
+  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  const key = supplierKey || currentSupplier;
+  if (!key || key === 'all') return toast('请先选择一家供应链', 'warn');
+  try { scrubJunkImportLabels(parsedItems); } catch (e) {}
+  try { enrichSupplierFromHubSupply(); } catch (e) {}
+
+  const matches = itemsMatchingSupplierKey(key);
+  if (!matches.length) return toast('该供应链下没有商品', 'warn');
+
+  const prevCustom = new Map();
+  (shopPlan.shops || []).forEach((s) => {
+    if (!s || !s.nameCustom || !s.nameEn) return;
+    if (!sameSupplierShop(s, key)) return;
+    prevCustom.set(s.id, String(s.nameEn).trim());
+    prevCustom.set(shopCustomNameKey(s), String(s.nameEn).trim());
+  });
+
+  let newShops = buildShopsForOneSupplier(key, SHOP_MAX_PRODUCTS).map((shop) => {
+    const custom = prevCustom.get(shop.id) || prevCustom.get(shopCustomNameKey(shop));
+    return Object.assign({}, shop, {
+      nameEn: custom || shop.nameEn,
+      nameCustom: !!custom,
+    });
+  });
+  if (!newShops.length) return toast('未能生成店铺', 'warn');
+
+  // Start or keep a supplier-mode plan; replace only this supply chain's shops.
+  const keepOthers = (shopPlan.groupBy === 'supplier' && Array.isArray(shopPlan.shops))
+    ? shopPlan.shops.filter((s) => !sameSupplierShop(s, key))
+    : [];
+  const merged = keepOthers.concat(newShops);
+  shopPlan = {
+    version: 5,
+    maxPerShop: SHOP_MAX_PRODUCTS,
+    groupBy: 'supplier',
+    builtAt: new Date().toISOString(),
+    shops: merged.map((shop) => Object.assign({}, shop, {
+      itemIndexes: (shop.itemIndexes || []).slice(0, SHOP_MAX_PRODUCTS),
+      count: Math.min(SHOP_MAX_PRODUCTS, (shop.itemIndexes || []).length || shop.count || 0),
+    })),
+  };
+
+  // Refresh item shop assignment for this supplier only.
+  matches.forEach(({ it }) => {
+    delete it.shop_id;
+    delete it.shop_name;
+    delete it.shop_name_en;
+  });
+  newShops.forEach((shop) => {
+    (shop.itemIndexes || []).forEach((idx) => {
+      const it = parsedItems[idx];
+      if (!it) return;
+      it.shop_id = shop.id;
+      it.shop_name = shop.nameZh;
+      it.shop_name_en = shop.nameEn;
+      it.shop_theme_key = shop.themeKey;
+      it.shop_theme_zh = shop.themeZh;
+      it.shop_theme_en = shop.themeEn;
+    });
+  });
+  saveShopPlan();
+  try { saveItems(true); } catch (e) {}
+
+  currentShopId = newShops[0].id;
+  setCatalogViewMode('shops');
+  const paste = $cpro('pasteZone');
+  const preview = $cpro('preview');
+  if (paste) paste.style.display = 'none';
+  if (preview) preview.style.display = 'block';
+  const label = key === '__unlabeled__' ? '未标注供应商' : shortSupplierLabel(key);
+  toast(`「${label}」已规划 ${newShops.length} 个店铺（${matches.length} 款 · 每店最多 ${SHOP_MAX_PRODUCTS}）`, 'ok', 4500);
+  return newShops.length;
 }
 
 function switchShop(id) {
@@ -4216,6 +4387,7 @@ function renderPages() {
           <span class="supplier-bulk-weight-name" title="${esc(r.name)}">${esc(shortSupplierLabel(r.name))}<small>${r.count} 款</small></span>
           <input id="${id}" type="number" min="0.01" step="0.01" value="${w}">
           <button type="button" class="fx-btn" onclick="applyNamedSupplierBulkWeight(${A(r.name)}, '${id}', false)">统一重量</button>
+          <button type="button" class="fx-btn supplier-line-plan-btn" onclick="planOneSupplierShops(${A(r.name)})">店铺规划</button>
         </div>`;
       }).join('');
       if (unlabeled > 0) {
@@ -4223,6 +4395,7 @@ function renderPages() {
           <span class="supplier-bulk-weight-name">未标注供应商<small>${unlabeled} 款</small></span>
           <input id="bulkW_unlabeled" type="number" min="0.01" step="0.01" value="${defaultKg}">
           <button type="button" class="fx-btn" onclick="applyNamedSupplierBulkWeight('__unlabeled__', 'bulkW_unlabeled', false)">统一重量</button>
+          <button type="button" class="fx-btn supplier-line-plan-btn" onclick="planOneSupplierShops('__unlabeled__')">店铺规划</button>
         </div>`;
       }
       const shopPreview = estimateSupplierShopSplits(rows, unlabeled);
@@ -4256,9 +4429,10 @@ function renderPages() {
       const parts = Math.max(1, Math.ceil(filtered.length / SHOP_MAX_PRODUCTS));
       html += `<div class="supplier-shop-plan-panel">
         <div class="supplier-bulk-weight-title">本供应链店铺规划</div>
-        <p class="supplier-bulk-weight-hint">${filtered.length} 款 → 预估拆成 <strong>${parts}</strong> 店（每店最多 ${SHOP_MAX_PRODUCTS} 款）。规划时仍按全部供应商分店。</p>
+        <p class="supplier-bulk-weight-hint">${filtered.length} 款 → 预估拆成 <strong>${parts}</strong> 店（每店最多 ${SHOP_MAX_PRODUCTS} 款）。</p>
         <div class="supplier-bulk-weight-row">
-          <button type="button" class="fx-btn" onclick="planSupplierShops()">按供应商规划全部店铺</button>
+          <button type="button" class="fx-btn" onclick="planOneSupplierShops(${A(currentSupplier)})">为本供应链规划店铺</button>
+          <button type="button" class="fx-btn" onclick="planSupplierShops()">规划全部供应商店铺</button>
         </div>
       </div>`;
     }
@@ -5517,6 +5691,9 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     exportShopCatalog,
     planEtsyShops,
     planSupplierShops,
+    planOneSupplierShops,
+    buildShopsForOneSupplier,
+    itemsMatchingSupplierKey,
     estimateSupplierShopSplits,
     hasChineseChars,
     englishBrandFromLabel,

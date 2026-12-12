@@ -265,8 +265,24 @@
   #catalog-pro-root .supplier-bulk-weight-list {
     display: grid; gap: 8px; max-height: 280px; overflow: auto; padding-right: 2px;
   }
+  #catalog-pro-root .supplier-rail-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: stretch;
+  }
+  #catalog-pro-root .supplier-rail-row .shop-plan-item { margin: 0; width: 100%; }
+  #catalog-pro-root .supplier-shop-plan-btn {
+    flex-shrink: 0; align-self: stretch; border: 1px solid #86efac; background: #f0fdf4;
+    color: #166534; border-radius: 8px; padding: 6px 8px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; white-space: nowrap; min-width: 4.5rem;
+  }
+  #catalog-pro-root .supplier-shop-plan-btn:hover { background: #dcfce7; border-color: #4ade80; }
+  #catalog-pro-root .supplier-rail-row.is-active .supplier-shop-plan-btn {
+    border-color: #16a34a; background: #bbf7d0;
+  }
   #catalog-pro-root .supplier-bulk-weight-line {
-    display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem auto; gap: 8px; align-items: center;
+    display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem auto auto; gap: 8px; align-items: center;
+  }
+  #catalog-pro-root .supplier-line-plan-btn {
+    border-color: #86efac !important; background: #f0fdf4 !important; color: #166534 !important;
   }
   #catalog-pro-root .supplier-bulk-weight-name {
     font-size: 12.5px; font-weight: 600; color: #1e3a8a;
@@ -281,6 +297,9 @@
   }
   @media (max-width: 720px) {
     #catalog-pro-root .supplier-bulk-weight-line {
+      grid-template-columns: 1fr;
+    }
+    #catalog-pro-root .supplier-rail-row {
       grid-template-columns: 1fr;
     }
   }
