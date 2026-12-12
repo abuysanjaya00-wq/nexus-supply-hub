@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；店铺规划按供应链拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>🏪 供应商 / 商家</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n          <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n        </div>\n        <div class=\"attr-hint\">目录卡片会显示；左侧搜索供应商名可筛出同一商家</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>🏪 供应商 / 商家</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n          <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n        </div>\n        <div class=\"attr-hint\">目录卡片会显示；左侧搜索供应商名可筛出同一商家</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -257,9 +257,10 @@ let APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG));
 let undoStack = [];
 const UNDO_LIMIT = 25;
 
-/** Catalog view: category browse vs Etsy-style shop plan */
-let catalogViewMode = 'category'; // 'category' | 'shops'
+/** Catalog view: category browse vs supplier directory vs Etsy-style shop plan */
+let catalogViewMode = 'category'; // 'category' | 'suppliers' | 'shops'
 let currentShopId = 'all';
+let currentSupplier = 'all';
 let shopPlan = { version: 5, maxPerShop: 200, builtAt: '', shops: [] };
 /** v12: title theme + material split (no fabric/metal mix in one shop). */
 const LS_SHOP_PLAN = 'b2b_shop_plan_v12';
@@ -352,9 +353,17 @@ function normalizeCategoryLabel(raw, fallback) {
   return s.slice(0, 48);
 }
 
+/** 1688 browser-extension default export titles — not real supplier names. */
+function isJunkSupplierLabel(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return true;
+  return /1688\s*采购助手|采购助手.*全店导出|全店导出|采购助手\s*导出|alibaba\s*purchase\s*assistant/i.test(s);
+}
+
 /** Normalize supplier / supply-chain labels used for Etsy shop grouping. */
 function normalizeSupplierName(raw) {
   const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+  if (isJunkSupplierLabel(s)) return '未标注供应链';
   // Exact placeholders only — do NOT substring-match (e.g. 未知数 / 未填写价).
   if (
     !s
@@ -376,6 +385,8 @@ function supplierFromImportFileName(fileName) {
   // Decode common download suffixes: "厂名 (1).xlsx" / "厂名(2)"
   base = base.replace(/\s*\(\d+\)\s*$/g, '').trim();
   base = base.replace(/[_\s]+/g, ' ').trim();
+  // Drop 1688 extension default export filenames — they are not suppliers.
+  if (isJunkSupplierLabel(base)) return '未标注供应链';
   return normalizeSupplierName(base);
 }
 
@@ -405,10 +416,68 @@ function backfillSupplierFromSourceFile(items) {
     const it = list[i];
     if (!it || !it.source_file) continue;
     if (supplierOfItem(it) !== '未标注供应链') continue;
+    if (isJunkSupplierLabel(it.source_file)) continue;
     applySupplierFromImportFile([it], it.source_file);
     if (supplierOfItem(it) !== '未标注供应链') n += 1;
   }
   return n;
+}
+
+/** Remove 1688采购助手/全店导出 junk labels from suppliers and categories. */
+function scrubJunkImportLabels(items) {
+  const list = Array.isArray(items) ? items : parsedItems;
+  let n = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const it = list[i];
+    if (!it) continue;
+    if (
+      isJunkSupplierLabel(it.supplier)
+      || isJunkSupplierLabel(it.supplier_name)
+      || isJunkSupplierLabel(it.shop)
+    ) {
+      it.supplier = '未标注供应链';
+      it.supplier_name = '';
+      it.shop = '';
+      n += 1;
+    }
+    const cat1 = String(it.categoryL1 || '');
+    const cat2 = String(it.categoryL2 || '');
+    if (
+      isJunkSupplierLabel(cat1)
+      || isJunkSupplierLabel(cat2)
+      || /1688\s*采购助手|全店导出/i.test(cat1)
+      || /1688\s*采购助手|全店导出/i.test(cat2)
+    ) {
+      const r = autoCategorize(it.title || '', '');
+      it.categoryL1 = r.l1;
+      it.categoryL2 = r.l2;
+      n += 1;
+    }
+  }
+  Object.keys(categoryTree || {}).forEach((k) => {
+    if (isJunkSupplierLabel(k) || /1688\s*采购助手|全店导出/i.test(k)) {
+      delete categoryTree[k];
+      n += 1;
+    }
+  });
+  return n;
+}
+
+function collectSupplierStats() {
+  const map = new Map();
+  let unlabeled = 0;
+  parsedItems.forEach((it) => {
+    const s = supplierOfItem(it);
+    if (!s || s === '未标注供应链' || isJunkSupplierLabel(s)) {
+      unlabeled += 1;
+      return;
+    }
+    map.set(s, (map.get(s) || 0) + 1);
+  });
+  const rows = Array.from(map.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'));
+  return { rows, unlabeled, total: parsedItems.length };
 }
 
 function supplierOfItem(it) {
@@ -996,23 +1065,80 @@ function itemsForShop(shop) {
 }
 
 function setCatalogViewMode(mode) {
-  catalogViewMode = mode === 'shops' ? 'shops' : 'category';
+  if (mode === 'shops') catalogViewMode = 'shops';
+  else if (mode === 'suppliers') catalogViewMode = 'suppliers';
+  else catalogViewMode = 'category';
   const label = $cpro('sidebarModeLabel');
   const catList = $cpro('categoryList');
   const shopList = $cpro('shopPlanList');
+  const supplierList = $cpro('supplierPlanList');
   const editBtn = $cpro('catEditBtn');
-  if (label) label.textContent = catalogViewMode === 'shops' ? '🏪 Etsy 店铺规划' : '📁 产品类目';
-  if (catList) catList.style.display = catalogViewMode === 'shops' ? 'none' : '';
+  if (label) {
+    label.textContent = catalogViewMode === 'shops'
+      ? '🏬 Etsy 店铺规划'
+      : (catalogViewMode === 'suppliers' ? '🏪 供应商目录' : '📁 产品类目');
+  }
+  if (catList) catList.style.display = catalogViewMode === 'category' ? '' : 'none';
   if (shopList) shopList.style.display = catalogViewMode === 'shops' ? '' : 'none';
-  if (editBtn) editBtn.style.display = catalogViewMode === 'shops' ? 'none' : '';
+  if (supplierList) supplierList.style.display = catalogViewMode === 'suppliers' ? '' : 'none';
+  if (editBtn) editBtn.style.display = catalogViewMode === 'category' ? '' : 'none';
   if (catalogViewMode === 'shops') {
     if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) rebuildShopPlan();
     renderShopPlanList();
+  } else if (catalogViewMode === 'suppliers') {
+    try { scrubJunkImportLabels(parsedItems); } catch (e) {}
+    renderSupplierDirectory();
   } else {
     renderCategories();
   }
   renderPages();
   try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
+}
+
+function openSupplierDirectory() {
+  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  const cleaned = scrubJunkImportLabels(parsedItems);
+  if (cleaned) {
+    try { saveItems(true); saveTree(); } catch (e) {}
+  }
+  currentSupplier = 'all';
+  setCatalogViewMode('suppliers');
+  const paste = $cpro('pasteZone');
+  const preview = $cpro('preview');
+  if (paste) paste.style.display = 'none';
+  if (preview) preview.style.display = 'block';
+  const { rows } = collectSupplierStats();
+  toast(rows.length ? `供应商目录：${rows.length} 家供应链` : '暂无有效供应商名（请用供应商厂名命名 Excel 后重新导入）', rows.length ? 'ok' : 'warn', 4200);
+}
+
+function switchSupplier(name) {
+  currentSupplier = name || 'all';
+  renderSupplierDirectory();
+  renderPages();
+  try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
+}
+
+function renderSupplierDirectory() {
+  const host = $cpro('supplierPlanList');
+  const totalEl = $cpro('totalCount');
+  if (!host) return;
+  const { rows, unlabeled, total } = collectSupplierStats();
+  let html = `<button type="button" class="shop-plan-item ${currentSupplier === 'all' ? 'active' : ''}" onclick="switchSupplier('all')">
+    <span class="shop-plan-name"><strong>全部供应商</strong><small>${rows.length} 家 · ${total} 款</small></span>
+  </button>`;
+  if (!rows.length) {
+    html += `<div class="shop-plan-hint">还没有可点的供应商。请把 Excel 文件命名为厂名/供应链名后重新「导入表格」（会忽略「1688采购助手 全店导出」这类默认文件名）。</div>`;
+  }
+  html += rows.map((r) => `<button type="button" class="shop-plan-item ${currentSupplier === r.name ? 'active' : ''}" onclick="switchSupplier(${A(r.name)})">
+    <span class="shop-plan-name"><strong>${esc(r.name)}</strong><small>${r.count} 款</small></span>
+  </button>`).join('');
+  if (unlabeled > 0) {
+    html += `<button type="button" class="shop-plan-item ${currentSupplier === '__unlabeled__' ? 'active' : ''}" onclick="switchSupplier('__unlabeled__')">
+      <span class="shop-plan-name"><strong>未标注供应商</strong><small>${unlabeled} 款</small></span>
+    </button>`;
+  }
+  host.innerHTML = html;
+  if (totalEl) totalEl.textContent = `${rows.length} 家 · ${total} 款`;
 }
 
 function planEtsyShops() {
@@ -1996,6 +2122,7 @@ function loadState() {
     const s = localStorage.getItem(LS_ITEMS);
     if (s) { parsedItems = JSON.parse(s) || []; normalizeItemCategories(); }
     try { enrichSupplierFromHubSupply(); } catch (e) {}
+    try { scrubJunkImportLabels(parsedItems); } catch (e) {}
     try { backfillSupplierFromSourceFile(parsedItems); } catch (e) {}
   } catch (e) { parsedItems = []; }
 }
@@ -3123,6 +3250,42 @@ function renderPages() {
     return;
   }
 
+  // Supplier directory: filter catalog by supply-chain / file-name supplier.
+  if (catalogViewMode === 'suppliers') {
+    const filtered = [];
+    parsedItems.forEach((item, idx) => {
+      const s = supplierOfItem(item);
+      if (currentSupplier === '__unlabeled__') {
+        if (s && s !== '未标注供应链' && !isJunkSupplierLabel(s)) return;
+      } else if (currentSupplier !== 'all') {
+        if (s !== currentSupplier) return;
+      }
+      if (search) {
+        const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.supplier, item.supplier_name, item.shop]
+          .join(' ').toLowerCase();
+        if (!hay.includes(search)) return;
+      }
+      filtered.push({ item, idx });
+    });
+    let html = '';
+    const head = currentSupplier === 'all'
+      ? '全部供应商'
+      : (currentSupplier === '__unlabeled__' ? '未标注供应商' : currentSupplier);
+    html += `<p class="etsy-all-hint">供应商目录 · ${esc(head)} · ${filtered.length} 款</p>`;
+    if (!filtered.length) {
+      html += `<div class="page"><div style="text-align:center;padding:50px;color:#888;">该供应链下没有商品</div></div>`;
+    } else {
+      for (let i = 0; i < filtered.length; i += PER_PAGE) {
+        const chunk = filtered.slice(i, i + PER_PAGE);
+        html += `<div class="page"><div class="catalog-grid">`;
+        chunk.forEach(({ item, idx }) => { html += renderItemCardHtml(item, idx, bg); });
+        html += `</div></div>`;
+      }
+    }
+    previewEl.innerHTML = html;
+    return;
+  }
+
   const filtered = [];
   parsedItems.forEach((item, idx) => {
     if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
@@ -3330,8 +3493,19 @@ function saveSupplier() {
   toast(it.supplier ? `供应商：${it.supplier}` : '已清空供应商', 'ok', 2200);
 }
 
-/** Put supplier name into the catalog search box to list same-merchant SKUs. */
+/** Open supplier directory focused on one supply chain. */
 function filterBySupplier(name) {
+  const q = String(name || '').trim();
+  if (q && !isJunkSupplierLabel(q) && q !== '未标注供应链') {
+    currentSupplier = q;
+    setCatalogViewMode('suppliers');
+    toast(`供应商：${q}`, 'ok', 2200);
+    return;
+  }
+  // fallback: search box
+  filterBySupplierSearch(name);
+}
+function filterBySupplierSearch(name) {
   const q = String(name || '').trim();
   const input = $cpro('searchInput');
   if (input) {
@@ -3796,8 +3970,15 @@ function printCatalog() {
   const filtered = [];
   const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
   parsedItems.forEach((item) => {
-    if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
-    if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
+    if (catalogViewMode === 'suppliers') {
+      const s = supplierOfItem(item);
+      if (currentSupplier === '__unlabeled__') {
+        if (s && s !== '未标注供应链' && !isJunkSupplierLabel(s)) return;
+      } else if (currentSupplier !== 'all' && s !== currentSupplier) return;
+    } else {
+      if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
+      if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
+    }
     if (search) {
       const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.supplier, item.supplier_name, item.shop].join(' ').toLowerCase();
       if (!hay.includes(search)) return;
@@ -3866,6 +4047,7 @@ function hardReset() {
   try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
   currentShopId = 'all';
+  currentSupplier = 'all';
   catalogViewMode = 'category';
   setCatalogViewMode('category');
   $cpro('preview').style.display = 'none';
@@ -4074,6 +4256,13 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
         renderCategories();
       }
     }
+    // Deep-link: #/hub/partner-catalog/pro?view=suppliers
+    try {
+      const hash = String(location.hash || '');
+      if (/[?&]view=suppliers\b/i.test(hash) && parsedItems.length) {
+        setTimeout(() => { try { openSupplierDirectory(); } catch (e) {} }, 0);
+      }
+    } catch (e) {}
 
     // Re-bind inputs every mount because DOM nodes are new.
     bindDomInputs();
@@ -4279,6 +4468,12 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     normalizeCraftName,
     enrichSupplierFromHubSupply,
     filterBySupplier,
+    collectSupplierStats,
+    scrubJunkImportLabels,
+    isJunkSupplierLabel,
+    renderSupplierDirectory,
+    switchSupplier,
+    openSupplierDirectory,
     saveSupplier,
     supplierLabel,
     supplierOfItem,

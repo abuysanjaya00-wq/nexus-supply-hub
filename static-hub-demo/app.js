@@ -23,7 +23,10 @@
     },
     {
       label: "Catalog Pro",
-      items: [["#/hub/partner-catalog/pro", "Catalog Pro 画册"]],
+      items: [
+        ["#/hub/partner-catalog/pro", "Catalog Pro 画册"],
+        ["#/hub/partner-catalog/pro?view=suppliers", "供应商目录"],
+      ],
     },
   ];
 
@@ -919,7 +922,7 @@
       "#/hub/quotes": ["报价管理", "记录报价供核价与客户沟通。第二阶段关联 Partner_ID。"],
       "#/hub/costs": ["成本利润", "按进价、运费、费用和售价估算毛利。"],
       "#/hub/partner-catalog": ["产品目录管理", "按类目筛选已批准产品，并可打印分享稿。（侧栏已隐藏，路由保留）"],
-      "#/hub/partner-catalog/pro": ["Catalog Pro 画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。"],
+      "#/hub/partner-catalog/pro": ["Catalog Pro 画册", "粘贴或导入 1688 表格，核算报价、归类并导出合作画册。点「供应商目录」按供应链浏览产品。"],
       "#/hub/albums": ["产品图册", "已上架产品的图册卡片。（侧栏已隐藏，路由保留）"],
       "#/seller": ["卖家预览", "合作卖家看到的目录预览。不含内部采购链接；不另建产品库。"],
       "#/hub/ads/facebook": ["Facebook 广告素材", "用已上架产品生成吸引 Etsy 卖家的素材草稿。不自动发布。"],
@@ -963,8 +966,14 @@
       }
       const items = group.items
         .map(([href, label]) => {
-          const active = ui.route === href ? "is-active" : "";
-          return `<a class="${active}" href="${href}">${esc(label)}</a>`;
+          const path = String(href).split("?")[0];
+          const wantSuppliers = /[?&]view=suppliers\b/i.test(href);
+          const hasSuppliers = /[?&]view=suppliers\b/i.test(location.hash || "");
+          // Catalog Pro 画册 vs 供应商目录 share the same route path.
+          const on = path === "#/hub/partner-catalog/pro"
+            ? (ui.route === path && wantSuppliers === hasSuppliers)
+            : (ui.route === path || ui.route === href);
+          return `<a class="${on ? "is-active" : ""}" href="${href}">${esc(label)}</a>`;
         })
         .join("");
       return `<p class="nav-label">${esc(group.label)}</p>${items}`;
