@@ -81,6 +81,8 @@
     productCustom: "all",
     productPriceMin: "",
     productPriceMax: "",
+    supplyPage: 1,
+    supplyPageSize: 80,
     filtersOpen: false,
     listPaste: "",
     intakePaste: "",
@@ -212,16 +214,27 @@
       localStorage.setItem(KEY, JSON.stringify(payload));
       return true;
     };
+    // Large catalogs: strip inline blobs before first stringify so write doesn't hang then fail.
+    const supplyLen = (state.supply || []).length;
+    const startLevel = supplyLen > 2500 ? 2 : supplyLen > 800 ? 1 : 0;
+    if (startLevel > 0) {
+      state.supply = state.supply.map((p) => stripHeavySupplyRow(p, startLevel));
+      state.importBatches = (state.importBatches || []).map((b) => ({
+        ...b,
+        skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 40) : [],
+      }));
+      state.audit = (state.audit || []).slice(0, 40);
+    }
     try {
       return tryWrite(state);
     } catch (err) {
       console.warn("localStorage 写入失败，尝试压缩后重试", err);
-      for (let level = 1; level <= 3; level += 1) {
+      for (let level = Math.max(1, startLevel + 1); level <= 3; level += 1) {
         try {
           const supply = (state.supply || []).map((p) => stripHeavySupplyRow(p, level));
           const importBatches = (state.importBatches || []).map((b) => ({
             ...b,
-            skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 80) : [],
+            skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 40) : [],
           }));
           const payload = {
             ...state,
@@ -1180,7 +1193,9 @@
         <template id="import-field-options">${options}</template>`;
     } else if (ui.importStep === 4) {
       const sum = PI.summarizeDrafts(ui.importDrafts);
-      const previewRows = ui.importDrafts
+      const previewCap = 80;
+      const previewSlice = ui.importDrafts.slice(0, previewCap);
+      const previewRows = previewSlice
         .map((d) => {
           const link = d.product_url
             ? `<a href="${esc(d.product_url)}" target="_blank" rel="noopener noreferrer">打开链接</a>`
@@ -1203,7 +1218,7 @@
           </tr>`;
         })
         .join("");
-      const cards = ui.importDrafts
+      const cards = previewSlice
         .map((d) => {
           const link = d.product_url
             ? `<a href="${esc(d.product_url)}" target="_blank" rel="noopener noreferrer">打开链接</a>`
@@ -1221,7 +1236,11 @@
         })
         .join("");
       const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 980px)").matches;
+      const morePreview = ui.importDrafts.length > previewCap
+        ? `<p class="muted wrap-text">列表仅展示前 ${previewCap} 条便于核对；全部 ${sum.selected} 条已选中的产品仍会在下一步写入。</p>`
+        : "";
       body = `<p class="muted wrap-text">预览 ${sum.total} 条 · 已选 ${sum.selected} · 错误 ${sum.errors} · 警告 ${sum.warns} · 有图 ${sum.withImage}。确认前不会写入产品总库。</p>
+        ${morePreview}
         ${narrow
           ? `<div class="supply-cards import-preview-mobile">${cards || `<p class="empty">无预览行</p>`}</div>`
           : `<div class="table-wrap import-preview-desktop"><table><thead><tr><th>图</th><th>名称</th><th>价格</th><th>类目</th><th>供应商</th><th>1688</th><th>工艺</th><th>材质</th><th>检查</th><th>选择</th></tr></thead><tbody>${previewRows || `<tr><td colspan="10" class="empty">无预览行</td></tr>`}</tbody></table></div>`}
@@ -1289,17 +1308,29 @@
     const l3s = [...new Set(state.supply.map((p) => p.l3).filter(Boolean))];
     const shops = [...new Set(state.supply.map((p) => p.shop || "未填店铺"))];
     const filtered = filterSupplyList();
+    const pageSize = Math.max(20, Number(ui.supplyPageSize) || 80);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize) || 1);
+    if (ui.supplyPage > totalPages) ui.supplyPage = totalPages;
+    if (ui.supplyPage < 1) ui.supplyPage = 1;
+    const pageStart = (ui.supplyPage - 1) * pageSize;
+    const pageItems = filtered.slice(pageStart, pageStart + pageSize);
     const groups = {};
     for (const p of state.supply) {
       const key = p.l3 || "未归类";
       groups[key] = (groups[key] || 0) + 1;
     }
+    // Cap badge strip so huge catalogs don't explode the DOM.
     const summary = Object.entries(groups)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 40)
       .map(([k, n]) => `<span class="badge ${n >= 2 ? "ok" : ""}">${esc(k)} · ${n}</span>`)
       .join(" ");
+    const moreGroups = Object.keys(groups).length > 40
+      ? `<span class="muted">…共 ${Object.keys(groups).length} 个类目</span>`
+      : "";
     const catPath = (p) =>
       [p.l1, p.l2, p.l3].filter(Boolean).join(" / ") || p.source_category || "未归类";
-    const rows = filtered
+    const rows = pageItems
       .map(
         (p) => `<tr>
           <td class="supply-thumb-cell">${supplyThumbHtml(p.image)}</td>
@@ -1312,7 +1343,7 @@
         </tr>`,
       )
       .join("");
-    const cards = filtered
+    const cards = pageItems
       .map(
         (p) => `<article class="supply-card">
           <div class="supply-card-media">${supplyThumbHtml(p.image)}</div>
@@ -1328,10 +1359,19 @@
       .join("");
     const templates = Object.entries(groups)
       .filter(([, n]) => n >= 2)
+      .slice(0, 30)
       .map(([k, n]) => `<li><strong>${esc(k)}</strong> 开店模板 · ${n} 个产品，可作店铺分区草稿</li>`)
       .join("");
     const opt = (list, cur, allLabel = "全部") =>
       `<option value="all">${allLabel}</option>${list.map((x) => `<option value="${esc(x)}" ${cur === x ? "selected" : ""}>${esc(x)}</option>`).join("")}`;
+    const pageEnd = Math.min(filtered.length, pageStart + pageItems.length);
+    const pager = filtered.length
+      ? `<div class="row import-actions supply-pager">
+          <button type="button" class="btn ghost small" data-act="supply-page" data-page="${ui.supplyPage - 1}" ${ui.supplyPage <= 1 ? "disabled" : ""}>上一页</button>
+          <span class="muted">第 ${ui.supplyPage}/${totalPages} 页 · 显示 ${pageStart + 1}-${pageEnd} / ${filtered.length}</span>
+          <button type="button" class="btn ghost small" data-act="supply-page" data-page="${ui.supplyPage + 1}" ${ui.supplyPage >= totalPages ? "disabled" : ""}>下一页</button>
+        </div>`
+      : "";
 
     return `${viewImportWizard()}
     <section class="panel">
@@ -1342,7 +1382,7 @@
           <button type="button" class="btn ghost small mobile-only" data-act="toggle-filters">${ui.filtersOpen ? "收起筛选" : "展开筛选"}</button>
         </div>
       </div>
-      <p class="muted wrap-text">入库确认后会自动写入 Catalog Pro 画册；也可点「同步到 Catalog Pro」把当前总库产品补进画册（按 Product_ID / 1688 链接去重，不覆盖已有画册商品）。</p>
+      <p class="muted wrap-text">入库确认后会自动写入 Catalog Pro 画册；也可点「同步到 Catalog Pro」把当前总库产品补进画册（按 Product_ID / 1688 链接去重，不覆盖已有画册商品）。列表分页显示，避免大批量卡死页面。</p>
       <div class="supply-filters ${ui.filtersOpen ? "is-open" : ""}" id="supply-filters">
         <label class="field">搜索<input id="product-q" value="${esc(ui.productQ)}" /></label>
         <label class="field">三级类目<select id="product-l3">${opt([...l3s, "未归类"].filter((v, i, a) => a.indexOf(v) === i), ui.productL3)}</select></label>
@@ -1355,9 +1395,11 @@
         <label class="field">最低价<input id="product-price-min" type="number" inputmode="decimal" value="${esc(ui.productPriceMin)}" /></label>
         <label class="field">最高价<input id="product-price-max" type="number" inputmode="decimal" value="${esc(ui.productPriceMax)}" /></label>
       </div>
-      <p class="wrap-text" style="margin:.7rem 0">${summary || "<span class='muted'>暂无产品</span>"}</p>
+      <p class="wrap-text" style="margin:.7rem 0">${summary || "<span class='muted'>暂无产品</span>"} ${moreGroups}</p>
+      ${pager}
       <div class="table-wrap desktop-only"><table><thead><tr><th>图</th><th>产品</th><th>三级类目</th><th>采购价</th><th>供应商</th><th>工艺</th><th>核实</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">没有匹配的产品</td></tr>`}</tbody></table></div>
       <div class="supply-cards mobile-only">${cards || `<p class="empty">没有匹配的产品</p>`}</div>
+      ${pager}
     </section>
     <section class="panel"><h3>开店模板</h3>
       ${templates ? `<ul class="list">${templates}</ul>` : `<p class="empty">同一三级类目满 2 个产品后，会生成开店模板草稿。</p>`}
@@ -2044,26 +2086,29 @@
     if (catalogHost && window.CatalogPro && typeof window.CatalogPro.mount === "function") {
       window.CatalogPro.mount(catalogHost);
     }
+    const resetSupplyPage = () => {
+      ui.supplyPage = 1;
+    };
     const q = document.getElementById("product-q");
-    if (q) q.addEventListener("change", () => { ui.productQ = q.value; render(); });
+    if (q) q.addEventListener("change", () => { ui.productQ = q.value; resetSupplyPage(); render(); });
     const l3 = document.getElementById("product-l3");
-    if (l3) l3.addEventListener("change", () => { ui.productL3 = l3.value; render(); });
+    if (l3) l3.addEventListener("change", () => { ui.productL3 = l3.value; resetSupplyPage(); render(); });
     const craft = document.getElementById("product-craft");
-    if (craft) craft.addEventListener("change", () => { ui.productCraft = craft.value; render(); });
+    if (craft) craft.addEventListener("change", () => { ui.productCraft = craft.value; resetSupplyPage(); render(); });
     const supplier = document.getElementById("product-supplier");
-    if (supplier) supplier.addEventListener("change", () => { ui.productSupplier = supplier.value; render(); });
+    if (supplier) supplier.addEventListener("change", () => { ui.productSupplier = supplier.value; resetSupplyPage(); render(); });
     const verify = document.getElementById("product-verify");
-    if (verify) verify.addEventListener("change", () => { ui.productVerify = verify.value; render(); });
+    if (verify) verify.addEventListener("change", () => { ui.productVerify = verify.value; resetSupplyPage(); render(); });
     const pimg = document.getElementById("product-image");
-    if (pimg) pimg.addEventListener("change", () => { ui.productImage = pimg.value; render(); });
+    if (pimg) pimg.addEventListener("change", () => { ui.productImage = pimg.value; resetSupplyPage(); render(); });
     const pds = document.getElementById("product-dropship");
-    if (pds) pds.addEventListener("change", () => { ui.productDropship = pds.value; render(); });
+    if (pds) pds.addEventListener("change", () => { ui.productDropship = pds.value; resetSupplyPage(); render(); });
     const pcust = document.getElementById("product-custom");
-    if (pcust) pcust.addEventListener("change", () => { ui.productCustom = pcust.value; render(); });
+    if (pcust) pcust.addEventListener("change", () => { ui.productCustom = pcust.value; resetSupplyPage(); render(); });
     const pmin = document.getElementById("product-price-min");
-    if (pmin) pmin.addEventListener("change", () => { ui.productPriceMin = pmin.value; render(); });
+    if (pmin) pmin.addEventListener("change", () => { ui.productPriceMin = pmin.value; resetSupplyPage(); render(); });
     const pmax = document.getElementById("product-price-max");
-    if (pmax) pmax.addEventListener("change", () => { ui.productPriceMax = pmax.value; render(); });
+    if (pmax) pmax.addEventListener("change", () => { ui.productPriceMax = pmax.value; resetSupplyPage(); render(); });
     const listPaste = document.getElementById("list-paste");
     if (listPaste) listPaste.addEventListener("input", () => { ui.listPaste = listPaste.value; });
     const intakePaste = document.getElementById("intake-paste");
@@ -2355,18 +2400,34 @@
     if (!selected.length) return toast("没有可入库的产品");
     if (ui.importBusy) return toast("正在写入，请稍候…");
 
-    const before = state.supply.slice();
+    const before = state.supply;
     const batchId = uid("batch");
     const at = new Date().toISOString();
-    const added = [];
-    const skipped = [];
-    const keepRaw = selected.length <= 400;
-    const autoSyncCatalog = selected.length <= 800;
+    const sourceLabel = ui.importSourceLabel;
+    const totalDrafts = ui.importDrafts.length;
+    const keepRaw = selected.length <= 300;
+    const autoSyncCatalog = selected.length <= 500;
+    const categorize =
+      window.ProductImport && typeof window.ProductImport.categorizeProduct === "function"
+        ? window.ProductImport.categorizeProduct
+        : null;
 
     ui.importBusy = true;
-    ui.toast = `正在写入产品总库（0 / ${selected.length}）…`;
-    render();
-    await new Promise((r) => setTimeout(r, 40));
+    ui.toast = `正在整理 ${selected.length} 条产品…`;
+    // Lightweight paint: only update toast node if present, avoid full re-render of huge drafts.
+    {
+      const toastEl = document.getElementById("toast");
+      if (toastEl) {
+        toastEl.hidden = false;
+        toastEl.textContent = ui.toast;
+      }
+      const commitBtn = document.querySelector('[data-act="import-commit"]');
+      if (commitBtn) {
+        commitBtn.disabled = true;
+        commitBtn.textContent = "正在写入…";
+      }
+    }
+    await new Promise((r) => setTimeout(r, 20));
 
     try {
       const existingLinks = new Set(
@@ -2374,39 +2435,49 @@
           .map((p) => String(p.link1688 || p.product_url || "").trim().toLowerCase())
           .filter(Boolean),
       );
-      const chunk = 400;
+      const added = new Array(selected.length);
+      let addedCount = 0;
+      let skippedCount = 0;
+      const skippedSample = [];
+
+      const t0 = performance.now();
       for (let i = 0; i < selected.length; i += 1) {
         const d = selected[i];
         const link = String(d.product_url || "").trim().toLowerCase();
         if (link) {
           if (existingLinks.has(link)) {
-            skipped.push({ draft_id: d.draft_id, reason: "duplicate_link" });
+            skippedCount += 1;
+            if (skippedSample.length < 80) {
+              skippedSample.push({ draft_id: d.draft_id, reason: "duplicate_link" });
+            }
             continue;
           }
           existingLinks.add(link);
         }
+
         const productId = uid("pid");
-        const cats =
-          (window.ProductImport && window.ProductImport.categorizeProduct
-            ? window.ProductImport.categorizeProduct(d.product_name, d.category || "")
-            : null) || {
-            l1: d.l1 || "",
-            l2: d.l2 || "",
-            l3: d.l3 || guessL3(d.product_name, d.category || ""),
-            category_path: d.category_path || [],
-            source_category: d.category || "",
-          };
+        const cats = categorize
+          ? categorize(d.product_name, d.category || "")
+          : {
+              l1: d.l1 || "",
+              l2: d.l2 || "",
+              l3: d.l3 || "",
+              category_path: d.category_path || [],
+              source_category: d.category || "",
+            };
+
         let image = d.image || "";
-        // Prefer URL images for bulk persistence; drop huge inline base64 early.
-        if (selected.length > 200 && /^data:image\//i.test(image) && image.length > 120000) {
+        if (image && /^data:image\//i.test(image)) {
+          // Never persist huge base64 blobs during bulk import.
           image = "";
         }
+
         const row = {
           id: uid("row"),
           product_id: productId,
           title: d.product_name,
           image,
-          detail_images: Array.isArray(d.detail_images) ? d.detail_images.slice(0, 8) : [],
+          detail_images: [],
           link1688: d.product_url || "",
           product_url: d.product_url || "",
           shop: d.supplier_name || "未填店铺",
@@ -2418,7 +2489,7 @@
           category_path: cats.category_path || d.category_path || [],
           craft: d.craft || "未标注",
           material: d.material || "",
-          specs: d.specs || "",
+          specs: String(d.specs || "").slice(0, 240),
           moq: d.moq || "",
           sales: d.sales || 0,
           review_count: d.review_count || 0,
@@ -2434,26 +2505,25 @@
           customization: d.customization || "待确认",
           offer_id: d.sku || productId,
           baby_id: d.sku || "",
-          tags: d.tags || "",
+          tags: String(d.tags || "").slice(0, 240),
           l1: d.l1 || cats.l1 || "",
           l2: d.l2 || cats.l2 || "",
           l3: d.l3 || cats.l3 || guessL3(d.product_name, d.category || ""),
           fit: fitOf(d.product_name, d.category || ""),
           verify_status: image ? "待核实" : "待补充",
-          image_status: d.image_status || (image ? "有图" : "待补充"),
+          image_status: image ? (d.image_status || "有图") : "待补充",
           import_batch_id: batchId,
           import_at: at,
-          import_source: ui.importSourceLabel,
+          import_source: sourceLabel,
         };
         if (keepRaw) {
           row.raw_import = d.raw;
           row.unmapped_raw = d.unmapped_raw;
         }
-        state.supply.unshift(row);
-        added.push(row);
+        added[addedCount++] = row;
 
-        if (i > 0 && i % chunk === 0) {
-          ui.toast = `正在写入产品总库（${i} / ${selected.length}）…`;
+        if (i > 0 && i % 1500 === 0) {
+          ui.toast = `正在整理产品（${i} / ${selected.length}）…`;
           const toastEl = document.getElementById("toast");
           if (toastEl) {
             toastEl.hidden = false;
@@ -2462,24 +2532,38 @@
           await new Promise((r) => setTimeout(r, 0));
         }
       }
+      added.length = addedCount;
+
+      // One concat instead of thousands of unshift (O(n) vs O(n²)).
+      state.supply = addedCount ? added.concat(state.supply) : state.supply;
 
       state.importBatches = state.importBatches || [];
       state.importBatches.unshift({
         id: batchId,
         at,
-        source: ui.importSourceLabel,
-        added: added.length,
-        skipped: skipped.length,
-        skipped_detail: skipped.slice(0, 80),
-        total_drafts: ui.importDrafts.length,
+        source: sourceLabel,
+        added: addedCount,
+        skipped: skippedCount,
+        skipped_detail: skippedSample,
+        total_drafts: totalDrafts,
       });
       state.importBatches = state.importBatches.slice(0, 40);
-      audit("批次导入产品总库", `${batchId} · 新增 ${added.length} · 跳过 ${skipped.length}`);
+      audit("批次导入产品总库", `${batchId} · 新增 ${addedCount} · 跳过 ${skippedCount}`);
+
+      ui.toast = `正在保存到本机（${addedCount} 条）…`;
+      {
+        const toastEl = document.getElementById("toast");
+        if (toastEl) {
+          toastEl.hidden = false;
+          toastEl.textContent = ui.toast;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 0));
       save();
 
       let catalogMsg = "";
       if (
-        added.length
+        addedCount
         && autoSyncCatalog
         && window.CatalogPro
         && typeof window.CatalogPro.importFromHubSupply === "function"
@@ -2493,14 +2577,17 @@
           console.error(syncErr);
           catalogMsg = "；Catalog Pro 同步失败（总库已保存）";
         }
-      } else if (added.length && !autoSyncCatalog) {
-        catalogMsg = "；数量较大，已跳过自动同步 Catalog Pro，请稍后手动点「同步到 Catalog Pro」";
+      } else if (addedCount && !autoSyncCatalog) {
+        catalogMsg = "；数量较大，已跳过自动同步 Catalog Pro，请稍后手动同步";
       }
 
+      // Free import drafts before re-render so DOM/memory stay small.
       resetImportWizard();
       ui.importOpen = false;
       ui.importBusy = false;
-      toast(`已入库 ${added.length} 个产品${skipped.length ? `，跳过重复 ${skipped.length}` : ""}${catalogMsg}`);
+      ui.supplyPage = 1;
+      const ms = Math.round(performance.now() - t0);
+      toast(`已入库 ${addedCount} 个产品${skippedCount ? `，跳过重复 ${skippedCount}` : ""}（${ms}ms）${catalogMsg}`);
       render();
       return true;
     } catch (err) {
@@ -2624,6 +2711,11 @@
     }
     if (act === "toggle-filters") {
       ui.filtersOpen = !ui.filtersOpen;
+      return render();
+    }
+    if (act === "supply-page") {
+      const page = Number(el.getAttribute("data-page") || "1");
+      if (Number.isFinite(page) && page >= 1) ui.supplyPage = Math.floor(page);
       return render();
     }
     if (act === "sync-catalog-pro") {
