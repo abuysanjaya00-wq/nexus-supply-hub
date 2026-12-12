@@ -3301,7 +3301,7 @@ function renderConfigPanel() {
   </div>`;
 }
 
-let SETTINGS = { compName:'JURESO', bgStyle:'bg-gray', imgZoom:1.28, printRows:4, printCols:4 };
+let SETTINGS = { compName:'JURESO', bgStyle:'bg-gray', imgZoom:1.05, printRows:4, printCols:4 };
 
 function saveSettings() {
   try { localStorage.setItem('b2b_settings_v6', JSON.stringify(SETTINGS)); } catch (e) {}
@@ -3324,7 +3324,12 @@ function loadSettings() {
     SETTINGS.compName = 'JURESO';
     try { saveSettings(); } catch (e) {}
   }
-  document.documentElement.style.setProperty('--img-zoom', num(SETTINGS.imgZoom,1));
+  // Soft-reset over-zoomed print defaults from the prior 1.28× bump.
+  if (num(SETTINGS.imgZoom, 1) >= 1.25) {
+    SETTINGS.imgZoom = 1.05;
+    try { saveSettings(); } catch (e) {}
+  }
+  document.documentElement.style.setProperty('--img-zoom', num(SETTINGS.imgZoom, 1.05));
 }
 
 /* ============================================================
@@ -4778,11 +4783,11 @@ function getPrintDensity(printRows) {
       gap: '1.2mm',
       cardPad: '1.5px',
       imgH: '0', // image flex-grows; token kept for compat
-      titleH: '10px',
-      titleSize: '7px',
-      pricePad: '1px 2px',
-      priceSize: '6.5px',
-      priceStrong: '7.5px',
+      titleH: '16px',
+      titleSize: '7.5px',
+      pricePad: '1.5px 2px',
+      priceSize: '7px',
+      priceStrong: '8px',
       gridH: 'calc(297mm - 6mm - 4mm)',
     };
   }
@@ -4794,13 +4799,13 @@ function getPrintDensity(printRows) {
     headSize: '9.5px',
     headStrong: '11px',
     gap: '1.4mm',
-    cardPad: '1.5px',
+    cardPad: '2px',
     imgH: '0',
-    titleH: '11px',
-    titleSize: '7.5px',
-    pricePad: '1.5px 2px',
-    priceSize: '6.5px',
-    priceStrong: '8px',
+    titleH: '18px',
+    titleSize: '8px',
+    pricePad: '2px',
+    priceSize: '7px',
+    priceStrong: '8.5px',
     gridH: 'calc(297mm - 7mm - 5mm)',
   };
 }
@@ -4821,16 +4826,16 @@ function printCatalogCardCss(d) {
   .img-box.bg-blue { background: #e3ecf5; }
   .img-box.bg-beige { background: #fdfbf7; }
   .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
-  /* Fill the photo well and honor --img-zoom (default bumped for print). */
+  /* Natural product photo size — contain + mild zoom, no aggressive crop. */
   .card img {
-    width: 100%; height: 100%; object-fit: cover; object-position: center;
+    width: 100%; height: 100%; object-fit: contain; object-position: center;
     transform: scale(var(--img-zoom)); transform-origin: center center;
     display: block;
   }
   .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
-  .card h3 { margin: 0; font-size: ${d.titleSize}; line-height: 1.1; max-height: ${d.titleH}; height: auto;
+  .card h3 { margin: 0; font-size: ${d.titleSize}; line-height: 1.15; max-height: ${d.titleH}; height: auto;
     overflow: hidden; font-weight: 600; flex: 0 0 auto;
-    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .price-list { display: flex; flex-direction: column; gap: 0; background: #f3f4f6; padding: ${d.pricePad};
     border-radius: 2px; margin: 0; flex: 0 0 auto; }
   .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.15; }
@@ -4841,9 +4846,11 @@ function printCatalogCardCss(d) {
   .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }`;
 }
 
-/** Print zoom: at least 1.28× so product photos read large on A4. */
+/** Print zoom: keep a normal product-photo size (default 1.05×). */
 function printImgZoom() {
-  return Math.max(1.28, num(SETTINGS.imgZoom, 1.28));
+  const z = num(SETTINGS.imgZoom, 1.05);
+  // Clamp so export stays readable without looking over-zoomed.
+  return Math.min(1.2, Math.max(1, z || 1.05));
 }
 
 function buildCatalogCardHtml(it, opts) {
