@@ -1066,14 +1066,33 @@ function clearLogoFlags() {
   toast('已清除水印标记', 'ok');
 }
 
-/** 安全图片 URL：只允许 http/https/data:image */
+/** 安全图片 URL：只允许 http/https/data:image/blob */
 function safeSrc(src) {
   const s = String(src || '').trim();
   if (!s) return '';
+  if (/^blob:/i.test(s)) return s;
   if (/^data:image\//i.test(s)) return s;
   if (/^https?:\/\//i.test(s)) return s;
   if (s.startsWith('//')) return 'https:' + s;
   return '';
+}
+
+/** Persistable image only: keep remote URLs; drop session blob/data URLs (too heavy for localStorage). */
+function persistableSrc(src) {
+  const s = String(src || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return 'https:' + s;
+  if (/^data:image\//i.test(s) && s.length <= 2048) return s;
+  return '';
+}
+
+function lightItemsForStorage(list) {
+  return (list || []).map((it) => {
+    const kept = persistableSrc(it.src);
+    if (kept === (it.src || '')) return it;
+    return Object.assign({}, it, { src: kept, srcStripped: !kept && !!it.src });
+  });
 }
 
 /* ---------- 类目树 ---------- */
@@ -1219,23 +1238,25 @@ function deepMerge(base, patch) {
   return base;
 }
 
-/** 保存商品，超配额时自动剥离 base64 图片重试 */
+/** 保存商品：默认不把 blob/大图 dataURL 写入 localStorage，避免导入后卡死。 */
 function saveItems(silent) {
+  const light = lightItemsForStorage(parsedItems);
   try {
-    localStorage.setItem(LS_ITEMS, JSON.stringify(parsedItems));
+    localStorage.setItem(LS_ITEMS, JSON.stringify(light));
+    const stripped = light.filter((i) => i.srcStripped).length;
+    if (!silent && stripped) {
+      toast(`已加速保存：${stripped} 张内嵌大图仅保留在当前页（刷新后需重新导入图片）`, 'warn', 4500);
+    }
     return true;
   } catch (e) {
-    // 配额超限 → 尝试剥离 base64 图片
     try {
-      const light = parsedItems.map(it => {
-        if (it.src && /^data:image\//i.test(it.src) && it.src.length > 200000) {
-          return Object.assign({}, it, { src: '', srcStripped: true });
-        }
-        return it;
-      });
-      localStorage.setItem(LS_ITEMS, JSON.stringify(light));
-      const n = light.filter(i => i.srcStripped).length;
-      if (!silent) toast(`存储空间不足，${n} 张内嵌图片未能保存（原图仍在当前页面）`, 'warn', 5000);
+      const lighter = light.map((it) => Object.assign({}, it, {
+        src: /^https?:\/\//i.test(String(it.src || '')) ? it.src : '',
+        desc: String(it.desc || '').slice(0, 200),
+        srcStripped: true,
+      }));
+      localStorage.setItem(LS_ITEMS, JSON.stringify(lighter));
+      if (!silent) toast('存储空间不足，已去掉内嵌图片后保存（原图仍在当前页面）', 'warn', 5000);
       return true;
     } catch (e2) {
       if (!silent) toast('本地存储失败！请立即「导出存档」备份数据', 'err', 6000);
@@ -1248,7 +1269,12 @@ function saveCfg()  { try { localStorage.setItem(LS_CFG, JSON.stringify(APP_CFG)
 
 /* ---------- 撤销栈 ---------- */
 function pushUndo(label) {
-  undoStack.push({ label, items: JSON.stringify(parsedItems), tree: JSON.stringify(categoryTree) });
+  // Keep undo snapshots light — never clone megabyte data URLs.
+  undoStack.push({
+    label,
+    items: JSON.stringify(lightItemsForStorage(parsedItems)),
+    tree: JSON.stringify(categoryTree),
+  });
   if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   const btn = $cpro('undoBtn');
   if (btn) { btn.disabled = false; btn.title = '撤销：' + label + ' (Ctrl+Z)'; }
@@ -1946,22 +1972,28 @@ function buildItem(row, cols, fallbackCat, meta) {
 
 /** 去重：用 标题+价格+图片 组合指纹，无图商品不会被误删 */
 function fingerprint(it) {
-  const img = safeSrc(it.src);
-  // 有图：图 + 标题
-  if (img && !/^data:image\/svg/i.test(img)) return 'I|' + img.slice(0, 120) + '|' + String(it.title).slice(0, 40);
-  // 无图：标题 + 价格 + 链接
+  const img = String(it.src || '');
+  // Avoid scanning/copying huge data URLs — use short stable keys.
+  if (img && !/^data:image\/svg/i.test(img)) {
+    if (img.length > 96) {
+      return 'I|' + img.slice(0, 24) + '|' + img.length + '|' + img.slice(-12) + '|' + String(it.title).slice(0, 40);
+    }
+    return 'I|' + img.slice(0, 120) + '|' + String(it.title).slice(0, 40);
+  }
   return 'N|' + String(it.title).slice(0, 60) + '|' + num(it.rawPrice) + '|' + String(it.link1688 || '').slice(0, 60);
 }
 
 function dedupeAndAppend(newItems) {
   const seen = new Set(parsedItems.map(fingerprint));
   let added = 0, skipped = 0;
-  newItems.forEach(it => {
+  for (let i = 0; i < newItems.length; i += 1) {
+    const it = newItems[i];
     const fp = fingerprint(it);
-    if (seen.has(fp)) { skipped++; return; }
+    if (seen.has(fp)) { skipped += 1; continue; }
     seen.add(fp);
-    parsedItems.push(it); added++;
-  });
+    parsedItems.push(it);
+    added += 1;
+  }
   return { added, skipped };
 }
 
@@ -1970,108 +2002,120 @@ function dedupeAndAppend(newItems) {
 /* ---------- Excel 解析（含图片锚点匹配） ---------- */
 async function parseExcelFile(file) {
   const buf = await file.arrayBuffer();
+  // SheetJS parse is sync — yield once so the loading UI can paint.
+  await new Promise((r) => setTimeout(r, 0));
   const wb = XLSX.read(buf, { type: 'array' });
 
-  // 1) 收集 media
   let imgs = [];
+  const anchorMap = {}; // { sheetIndex: { rowIndex: objectURL } }
+
+  // One JSZip pass: media as Blob objectURLs (much faster than base64 strings).
   try {
     const zip = await JSZip.loadAsync(buf);
-    const tasks = [];
+    const mediaTasks = [];
     zip.forEach((p, entry) => {
       if (p.startsWith('xl/media/') && !entry.dir && /\.(png|jpe?g|webp|gif|bmp)$/i.test(p)) {
-        tasks.push(entry.async('base64').then(b64 => ({
-          path: p,
-          name: p.split('/').pop(),
-          ext: p.split('.').pop().toLowerCase(),
-          data: `data:image/${p.split('.').pop().toLowerCase() === 'jpg' ? 'jpeg' : p.split('.').pop().toLowerCase()};base64,${b64}`
-        })));
+        mediaTasks.push(
+          entry.async('blob').then((blob) => {
+            const ext = p.split('.').pop().toLowerCase();
+            const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+            const typed = blob.type ? blob : new Blob([blob], { type: mime });
+            return { path: p, data: URL.createObjectURL(typed) };
+          }),
+        );
       }
     });
-    imgs = await Promise.all(tasks);
-  } catch (e) { console.warn('读取内嵌图片失败', e); }
+    imgs = await Promise.all(mediaTasks);
 
-  // 2) 解析 drawing 锚点，建立 「sheet → 行号 → 图片」 映射
-  const anchorMap = {}; // { sheetIndex: { rowIndex: imgData } }
-  try {
-    const zip = await JSZip.loadAsync(buf);
-    // 找 workbook.xml 里的 sheet → rId → sheetN.xml 映射
-    const wbXml = await zip.file('xl/workbook.xml')?.async('string') || '';
-    const relXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string') || '';
-
+    const wbXml = (await zip.file('xl/workbook.xml')?.async('string')) || '';
+    const relXml = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) || '';
     const rels = {};
-    (relXml.match(/<Relationship[^>]*>/g) || []).forEach(r => {
+    (relXml.match(/<Relationship[^>]*>/g) || []).forEach((r) => {
       const id = (r.match(/Id="([^"]+)"/) || [])[1];
       const tgt = (r.match(/Target="([^"]+)"/) || [])[1];
       if (id && tgt) rels[id] = tgt.replace(/^\/?(xl\/)?/, '');
     });
-
     const sheetEntries = [];
     (wbXml.match(/<sheet[^>]*>/g) || []).forEach((s, idx) => {
       const rid = (s.match(/r:id="([^"]+)"/) || [])[1];
       if (rid && rels[rid]) sheetEntries.push({ idx, path: 'xl/' + rels[rid] });
     });
 
-    // 图片顺序与 media 文件顺序对应（rId 指向 drawing，drawing 里 embed rId 指向 media）
-    // 简化策略：按 drawing 文件顺序 + 每个 anchor 的行号，依次消费 imgs
     let imgCursor = 0;
     for (const se of sheetEntries) {
       const sheetPath = se.path.replace('xl/', '');
-      const sheetXml = await zip.file('xl/' + sheetPath)?.async('string') || '';
+      const sheetXml = (await zip.file('xl/' + sheetPath)?.async('string')) || '';
       const drawRid = (sheetXml.match(/<drawing[^>]*r:id="([^"]+)"/) || [])[1];
       if (!drawRid) continue;
       const sheetRelsPath = 'xl/worksheets/_rels/' + sheetPath.split('/').pop() + '.rels';
-      const sheetRels = await zip.file(sheetRelsPath)?.async('string') || '';
+      const sheetRels = (await zip.file(sheetRelsPath)?.async('string')) || '';
       const drawTarget = (sheetRels.match(new RegExp(`Id="${drawRid}"[^>]*Target="([^"]+)"`)) || [])[1]
         || (sheetRels.match(new RegExp(`Target="([^"]+)"[^>]*Id="${drawRid}"`)) || [])[1];
       if (!drawTarget) continue;
       const drawPath = 'xl/' + drawTarget.replace(/^\/?(xl\/)?/, '').replace(/^\.\.\//, '');
-      const drawXml = await zip.file(drawPath)?.async('string') || '';
-
-      // 每个 anchor 提取 from/row
+      const drawXml = (await zip.file(drawPath)?.async('string')) || '';
       const anchors = drawXml.match(/<(?:twoCellAnchor|oneCellAnchor|absoluteAnchor)[\s\S]*?<\/(?:twoCellAnchor|oneCellAnchor|absoluteAnchor)>/g) || [];
       anchorMap[se.idx] = anchorMap[se.idx] || {};
-      anchors.forEach(a => {
+      anchors.forEach((a) => {
         const rowM = a.match(/<xdr:from>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/);
-        if (!rowM) { imgCursor++; return; }
+        if (!rowM) { imgCursor += 1; return; }
         const rowIdx = parseInt(rowM[1], 10);
         if (imgs[imgCursor]) {
           anchorMap[se.idx][rowIdx] = imgs[imgCursor].data;
-          imgCursor++;
+          imgCursor += 1;
         }
       });
     }
-  } catch (e) { console.warn('解析图片锚点失败，回退到顺序匹配', e); }
+  } catch (e) {
+    console.warn('读取内嵌图片失败', e);
+  }
 
-  // 3) 逐 sheet 解析行
   const items = [];
   let seq = 0;
   wb.SheetNames.forEach((sn, sheetIdx) => {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
     if (rows.length < 2) return;
-    const headers = rows[0].map(x => String(x).trim());
+    const headers = rows[0].map((x) => String(x).trim());
     const cols = detectColumns(headers);
     if (cols.titleIdx === -1) return;
 
-    for (let i = 1; i < rows.length; i++) {
+    for (let i = 1; i < rows.length; i += 1) {
       const r = rows[i];
       if (!r || !r.length) continue;
       const it = buildItem(r, cols, '', { seq: ++seq });
       if (!it) continue;
-      // 图片：优先用锚点匹配到的（行号 i 对应 Excel 第 i+1 行，0-based 就是 i）
-      const anchored = anchorMap[sheetIdx] && anchorMap[sheetIdx][i];
-      if (anchored) it.src = anchored;
+      // Prefer remote URL already on the row; else anchored embedded image.
+      if (!it.src || !/^https?:\/\//i.test(it.src)) {
+        const anchored = anchorMap[sheetIdx] && anchorMap[sheetIdx][i];
+        if (anchored) it.src = anchored;
+      }
       items.push(it);
     }
   });
 
-  // 4) 回退：仍有大量无图时，按顺序补（只在锚点完全没解析到时）
-  const hasAnchor = Object.keys(anchorMap).some(k => Object.keys(anchorMap[k]).length);
+  const hasAnchor = Object.keys(anchorMap).some((k) => Object.keys(anchorMap[k] || {}).length);
   if (!hasAnchor && imgs.length) {
     let k = 0;
-    items.forEach(it => { if (!it.src && k < imgs.length) it.src = imgs[k++].data; });
+    items.forEach((it) => {
+      if (!it.src && k < imgs.length) it.src = imgs[k++].data;
+    });
   }
 
   return items;
+}
+
+async function mapPool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) || 1 }, async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      out[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
 }
 
 /* ---------- 批量导入 Excel ---------- */
@@ -2442,68 +2486,128 @@ function deleteItem(e, idx) {
  *  PART 9 — 翻译
  * ============================================================ */
 
+const translateCache = new Map();
+const TRANSLATE_SEP = '\n⟦T⟧\n';
+
+function capitalizeTranslated(t) {
+  const s = String(t || '').trim();
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 async function fetchTranslation(text) {
+  const key = String(text || '').trim();
+  if (!key) return null;
+  if (translateCache.has(key)) return translateCache.get(key);
+
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 9000);
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
     const res = await fetch(
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=en&dt=t&q=${encodeURIComponent(text)}`,
-      { signal: ctrl.signal }
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=en&dt=t&q=${encodeURIComponent(key)}`,
+      { signal: ctrl.signal },
     );
     clearTimeout(timer);
     if (res.ok) {
       const d = await res.json();
       if (d && d[0] && d[0].length) {
-        const t = d[0].map(x => x[0]).join('');
-        return t ? t.charAt(0).toUpperCase() + t.slice(1) : text;
+        const t = capitalizeTranslated(d[0].map((x) => x[0]).join(''));
+        if (t) {
+          translateCache.set(key, t);
+          return t;
+        }
       }
     }
-  } catch (e) { clearTimeout(timer); }
+  } catch (e) {
+    clearTimeout(timer);
+  }
 
   try {
-    const res2 = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=zh-CN|en`);
+    const res2 = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(key.slice(0, 450))}&langpair=zh-CN|en`,
+    );
     const d2 = await res2.json();
     if (d2 && d2.responseData && d2.responseData.translatedText) {
-      const r = d2.responseData.translatedText;
-      return r.charAt(0).toUpperCase() + r.slice(1);
+      const r = capitalizeTranslated(d2.responseData.translatedText);
+      translateCache.set(key, r);
+      return r;
     }
   } catch (e) {}
 
   return null;
 }
 
+/** Translate many titles in fewer requests by packing unique lines into batches. */
+async function fetchTranslationBatch(texts) {
+  const unique = [];
+  const seen = new Set();
+  texts.forEach((t) => {
+    const key = String(t || '').trim();
+    if (!key || seen.has(key)) return;
+    if (translateCache.has(key)) return;
+    seen.add(key);
+    unique.push(key);
+  });
+  if (!unique.length) return;
+
+  const BATCH = 12;
+  const chunks = [];
+  for (let i = 0; i < unique.length; i += BATCH) chunks.push(unique.slice(i, i + BATCH));
+
+  await mapPool(chunks, 6, async (chunk) => {
+    // Prefer one network call per chunk when titles are short enough.
+    const joined = chunk.join(TRANSLATE_SEP);
+    if (joined.length <= 1800) {
+      const packed = await fetchTranslation(joined);
+      if (packed && packed.includes('⟦T⟧')) {
+        const parts = packed.split(/\s*⟦T⟧\s*/);
+        if (parts.length === chunk.length) {
+          chunk.forEach((src, i) => translateCache.set(src, capitalizeTranslated(parts[i]) || src));
+          return;
+        }
+      }
+    }
+    // Fallback: translate each title in the chunk with higher fan-out.
+    await mapPool(chunk, 4, async (src) => {
+      if (translateCache.has(src)) return;
+      const t = await fetchTranslation(src);
+      if (t) translateCache.set(src, t);
+    });
+  });
+}
+
 async function autoTranslateItems(items) {
-  const need = (items || []).filter(i => /[\u4e00-\u9fa5]/.test(i.title));
+  const need = (items || []).filter((i) => /[\u4e00-\u9fa5]/.test(i.title));
   if (!need.length) return;
 
   const loader = $cpro('loadingOverlay');
   const loadingText = $cpro('loadingText');
   const subText = $cpro('loadingSubText');
   loader.classList.add('show');
+  loadingText.textContent = `正在翻译标题（0/${need.length}）`;
+  subText.textContent = '批量请求中…';
 
-  const total = need.length;
-  let done = 0, ok = 0, fail = 0, cursor = 0;
-  const CONCURRENCY = 4;
+  let ok = 0;
+  let fail = 0;
+  try {
+    await fetchTranslationBatch(need.map((i) => i.title));
+    need.forEach((item, idx) => {
+      const cached = translateCache.get(String(item.title || '').trim());
+      if (cached && cached !== item.title) {
+        item.title = cached;
+        ok += 1;
+      } else {
+        fail += 1;
+      }
+      if (idx % 40 === 0) {
+        loadingText.textContent = `正在应用译文（${idx + 1}/${need.length}）`;
+        subText.textContent = `成功 ${ok} · 待确认 ${fail}`;
+      }
+    });
+  } finally {
+    loader.classList.remove('show');
+  }
 
-  const worker = async () => {
-    while (cursor < total) {
-      const i = cursor++;
-      const item = need[i];
-      const t = await fetchTranslation(item.title);
-      if (t && t !== item.title) { item.title = t; ok++; }
-      else fail++;
-      done++;
-      loadingText.textContent = `正在翻译标题 (${done}/${total})`;
-      subText.textContent = `成功 ${ok} · 失败 ${fail}`;
-      await new Promise(r => setTimeout(r, 60));
-    }
-  };
-
-  const workers = [];
-  for (let w = 0; w < Math.min(CONCURRENCY, total); w++) workers.push(worker());
-  await Promise.all(workers);
-
-  loader.classList.remove('show');
   saveItems(true);
   renderPages();
 
@@ -2855,14 +2959,17 @@ $cpro('pasteArea').addEventListener('paste', function (e) {
   }
   if (!items.length) return toast('未解析出任何商品', 'err');
 
+  pushUndo('粘贴导入');
+  const beforeLen = parsedItems.length;
   const { added, skipped } = dedupeAndAppend(items);
+  const fresh = parsedItems.slice(beforeLen);
   $cpro('pasteZone').style.display = 'none';
   $cpro('preview').style.display = 'block';
   $cpro('pasteArea').value = '';
   saveItems(true);
   renderCategories(); renderPages();
   toast(`导入 ${added} 件${skipped ? `，跳过重复 ${skipped} 件` : ''}`, 'ok');
-  autoTranslateItems(items.filter(i => parsedItems.includes(i)));
+  autoTranslateItems(fresh);
 });
 $cpro('excelInput').addEventListener('change', async function (e) {
   const files = Array.from(e.target.files);
@@ -2873,25 +2980,33 @@ $cpro('excelInput').addEventListener('change', async function (e) {
   const subText = $cpro('loadingSubText');
   loader.classList.add('show');
 
-  let all = [], failed = [];
-  for (let i = 0; i < files.length; i++) {
-    loadingText.textContent = `正在解析 (${i+1}/${files.length})`;
-    subText.textContent = files[i].name;
-    await new Promise(r => setTimeout(r, 30));
+  let doneFiles = 0;
+  const failed = [];
+  const parts = await mapPool(files, 2, async (file) => {
     try {
-      const items = await parseExcelFile(files[i]);
-      all = all.concat(items);
+      const items = await parseExcelFile(file);
+      doneFiles += 1;
+      loadingText.textContent = `正在解析 (${doneFiles}/${files.length})`;
+      subText.textContent = file.name;
+      return items;
     } catch (err) {
-      console.error(err); failed.push(files[i].name);
+      console.error(err);
+      failed.push(file.name);
+      doneFiles += 1;
+      loadingText.textContent = `正在解析 (${doneFiles}/${files.length})`;
+      return [];
     }
-  }
+  });
+  const all = parts.flat();
   e.target.value = '';
   loader.classList.remove('show');
 
   if (!all.length) return toast('未解析出商品，请检查表头是否包含「商品标题」', 'err', 5000);
 
   pushUndo('导入 Excel');
+  const beforeLen = parsedItems.length;
   const { added, skipped } = dedupeAndAppend(all);
+  const fresh = parsedItems.slice(beforeLen);
   $cpro('pasteZone').style.display = 'none';
   $cpro('preview').style.display = 'block';
   saveItems(true);
@@ -2902,7 +3017,7 @@ $cpro('excelInput').addEventListener('change', async function (e) {
   if (failed.length) msg += `；${failed.length} 个文件解析失败`;
   toast(msg, failed.length ? 'warn' : 'ok', 4000);
 
-  autoTranslateItems(all.filter(i => parsedItems.includes(i)));
+  autoTranslateItems(fresh);
 });
 $cpro('jsonInput').addEventListener('change', async function (e) {
   const files = Array.from(e.target.files);
