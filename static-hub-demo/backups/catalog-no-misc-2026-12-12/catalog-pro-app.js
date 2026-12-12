@@ -1,0 +1,3201 @@
+/* Catalog Pro — mountable inside JURESO */
+(() => {
+  let root = null;
+  let booted = false;
+  let inputsBound = false;
+  let outsideClickBound = false;
+
+  function $cpro(id) {
+    if (!root) return null;
+    return root.querySelector("#" + CSS.escape(id));
+  }
+
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫水印/Logo</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/工艺…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">水印 / Logo 扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除疑似含水印/Logo 的款</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+
+
+/* ============================================================
+ *  PART 1 — 价格引擎（内联，与 pricing-engine.js 保持一致）
+ * ============================================================ */
+
+const SHIPPING_ZONES = {
+  US: { name:'United States', nameCn:'美国', code:'US', eta:'7-12', months:{
+    '2026-11':[{max:0.1,ratePerKg:177,handling:20},{max:0.2,ratePerKg:172,handling:18},{max:0.45,ratePerKg:166,handling:16},{max:0.7,ratePerKg:164,handling:16},{max:1,ratePerKg:162,handling:9},{max:1.5,ratePerKg:162,handling:9},{max:30,ratePerKg:154,handling:9}],
+    '2026-12':[{max:0.1,ratePerKg:183,handling:20},{max:0.2,ratePerKg:178,handling:18},{max:0.45,ratePerKg:172,handling:16},{max:0.7,ratePerKg:170,handling:16},{max:1,ratePerKg:168,handling:9},{max:1.5,ratePerKg:168,handling:9},{max:30,ratePerKg:160,handling:9}]
+  }},
+  GB: { name:'United Kingdom', nameCn:'英国', code:'GB', eta:'6-10', note:'偏远邮编需开通白名单', months:{
+    '2026-11':[{max:0.3,ratePerKg:99,handling:16},{max:1,ratePerKg:100,handling:16},{max:20,ratePerKg:102,handling:16}],
+    '2026-12':[{max:0.3,ratePerKg:99,handling:16},{max:1,ratePerKg:100,handling:16},{max:20,ratePerKg:102,handling:16}]
+  }},
+  MX: { name:'Mexico', nameCn:'墨西哥', code:'MX', eta:'10-15', months:{
+    '2026-11':[{max:0.499,ratePerKg:102,handling:18},{max:30,ratePerKg:92,handling:18}],
+    '2026-12':[{max:0.499,ratePerKg:102,handling:18},{max:30,ratePerKg:92,handling:18}]
+  }},
+  CA: { name:'Canada', nameCn:'加拿大', code:'CA', eta:'10-15', months:{
+    '2026-11':[{max:0.15,ratePerKg:105,handling:23},{max:2,ratePerKg:108,handling:23},{max:30,ratePerKg:100,handling:23}],
+    '2026-12':[{max:0.15,ratePerKg:105,handling:23},{max:2,ratePerKg:108,handling:23},{max:30,ratePerKg:100,handling:23}]
+  }},
+  FR: { name:'France', nameCn:'法国', code:'FR', eta:'6-10', months:{
+    '2026-11':[{max:0.2,ratePerKg:80,handling:19},{max:0.4,ratePerKg:80,handling:20},{max:30,ratePerKg:78,handling:23}],
+    '2026-12':[{max:0.2,ratePerKg:80,handling:19},{max:0.4,ratePerKg:80,handling:20},{max:30,ratePerKg:78,handling:23}]
+  }},
+  DE: { name:'Germany', nameCn:'德国', code:'DE', eta:'6-10', months:{
+    '2026-11':[{max:0.1,ratePerKg:82,handling:23},{max:0.3,ratePerKg:82,handling:22},{max:30,ratePerKg:78,handling:23}],
+    '2026-12':[{max:0.1,ratePerKg:82,handling:23},{max:0.3,ratePerKg:82,handling:22},{max:30,ratePerKg:78,handling:23}]
+  }},
+  IT: { name:'Italy', nameCn:'意大利', code:'IT', eta:'8-12', months:{
+    '2026-11':[{max:1,ratePerKg:84,handling:25},{max:30,ratePerKg:88,handling:25}],
+    '2026-12':[{max:1,ratePerKg:84,handling:25},{max:30,ratePerKg:88,handling:25}]
+  }},
+  ES: { name:'Spain', nameCn:'西班牙', code:'ES', eta:'6-10', months:{
+    '2026-11':[{max:1,ratePerKg:81,handling:18},{max:30,ratePerKg:85,handling:18}],
+    '2026-12':[{max:1,ratePerKg:81,handling:18},{max:30,ratePerKg:85,handling:18}]
+  }}
+};
+
+const BIN_TIERS = [
+  { name:'小盒',     size:'300*148*230',  priceMonth:3,  priceDay:0.1  },
+  { name:'中盒',     size:'300*225*230',  priceMonth:6,  priceDay:0.2  },
+  { name:'大盒',     size:'360*300*230',  priceMonth:12, priceDay:0.4  },
+  { name:'特大盒',   size:'450*600*300',  priceMonth:15, priceDay:0.5  },
+  { name:'一层两位', size:'915*600*615',  priceMonth:24, priceDay:0.8  },
+  { name:'一层一位', size:'1830*600*615', priceMonth:50, priceDay:1.67 }
+];
+
+const DEFAULT_PRICING_CONFIG = {
+  exchangeRate: 6.69,   // 内置基准值（离线兜底）；联网时由实时汇率接口覆盖
+  miscFeeRmb: 0, // 去掉杂费
+  defaultWeightKg: 0.1, // 100g — catalog shipping uses this for every SKU
+  forceShippingWeightKg: 0.1, // 画册运费统一按 100g 计，不读单品实际重量
+  shipCountry: 'US',
+  shipMonth: '2026-12',
+  warehouse: {
+    enabled: true, binTiers: BIN_TIERS, defaultBin: '中盒', itemsPerBin: 1,
+    turnoverDays: 45, freeDaysFirst50: 60, freeDaysAfter50: 7,
+    slowMovingDays1: 45, slowMovingMultiplier1: 1.5,
+    slowMovingDays2: 60, slowMovingMultiplier2: 2.0,
+    orderHandlingFeeRmb: 0, // 去掉订单处理费
+    returnFeePerItemRmb: 0.1, returnFeeMinRmb: 20
+  },
+  etsy: {
+    transactionPct: 6.5, paymentPct: 3, paymentFixedUsd: 0.25,
+    listingFeeUsd: 0.20, adsPct: 0, targetMarginPct: 25  // targetMarginPct 保留字段（已不参与定价，仅兼容旧存档）
+  },
+  // ★ 零售价 = 总成本¥ × retailMultiplier（人民币数字直接当美金，默认 1.0）
+  retailMultiplier: 1.0,
+  dropRate: 0.60, // 代发价 = 零售价 × 60%
+  commissionPct: 0, // 取消团队佣金
+  fxAutoRefresh: true
+};
+
+function num(v, dflt = 0) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : dflt;
+  const n = parseFloat(String(v == null ? '' : v).replace(/[,，\s¥$￥%]/g, ''));
+  return Number.isFinite(n) ? n : dflt;
+}
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+
+function listMonths(cc) { const z = SHIPPING_ZONES[cc]; return z ? Object.keys(z.months).sort() : []; }
+function getTiers(cc, month) {
+  const z = SHIPPING_ZONES[cc]; if (!z) return [];
+  if (month && z.months[month]) return z.months[month];
+  const ms = Object.keys(z.months).sort(); return z.months[ms[ms.length - 1]] || [];
+}
+
+function calcShippingFee(weightKg, countryCode, month) {
+  const cc = countryCode || 'US', z = SHIPPING_ZONES[cc], w = num(weightKg, 0);
+  const tiers = getTiers(cc, month);
+  const usedMonth = (month && z && z.months[month]) ? month : (z ? Object.keys(z.months).sort().pop() : '');
+  if (w <= 0 || !tiers.length) return { fee:0, tier:null, overLimit:false, country:cc, month:usedMonth, breakdown:'无重量' };
+  const sorted = [...tiers].sort((a,b) => num(a.max) - num(b.max));
+  for (const t of sorted) {
+    if (w <= num(t.max) + 1e-9) {
+      return { fee: r2(num(t.ratePerKg)*w + num(t.handling)), tier:t, overLimit:false,
+        country:cc, month:usedMonth, breakdown:`¥${t.ratePerKg}/kg × ${w}kg + ¥${t.handling}` };
+    }
+  }
+  const last = sorted[sorted.length-1];
+  return { fee: r2(num(last.ratePerKg)*w + num(last.handling)), tier:last, overLimit:true,
+    country:cc, month:usedMonth, breakdown:`超重区间` };
+}
+
+function calcStorageFee(item, wh) {
+  const w = Object.assign({}, DEFAULT_PRICING_CONFIG.warehouse, wh || {});
+  const notes = [];
+  if (!w.enabled) return { storageFeeRmb:0, bin:null, billableDays:0, dailyCost:0, multiplier:1, notes:['仓储未启用'], freeDays:0, stayDays:0 };
+
+  let bin = null;
+  const tiers = (Array.isArray(w.binTiers) && w.binTiers.length) ? w.binTiers : BIN_TIERS;
+  const vol = num(item && item.volumeCm3, 0);
+
+  const parsed = tiers.map(t => {
+    const m = String(t.size||'').match(/(\d+)\s*[*x×]\s*(\d+)\s*[*x×]\s*(\d+)/i);
+    const sidesCm = m ? [num(m[1])/10, num(m[2])/10, num(m[3])/10].sort((a,b)=>b-a) : [];
+    // 库位内部净空：三边各留 1.5cm 取放余量，避免"理论能塞进去实际拿不出"
+    const usable = sidesCm.map(s => Math.max(0, s - 3)).sort((a,b)=>b-a);
+    const capacity = sidesCm.length===3 ? sidesCm[0]*sidesCm[1]*sidesCm[2] : 0;
+    return { tier:t, capacity, sides:sidesCm, usable };
+  }).filter(x => x.capacity > 0).sort((a,b) => a.capacity - b.capacity);
+
+  if (vol > 0) {
+    let dims = (item && Array.isArray(item.dimsCm) && item.dimsCm.length===3)
+      ? item.dimsCm.map(x => num(x)).sort((a,b)=>b-a)
+      : (() => { const s = Math.cbrt(vol); return [s,s,s]; })();
+    // 体积不超过库位容积，且三边都能放进净空（含 6 向任意摆放的近似判定）
+    const fit = parsed.find(x => vol <= x.capacity &&
+      dims[0] <= x.usable[0]+1e-9 && dims[1] <= x.usable[1]+1e-9 && dims[2] <= x.usable[2]+1e-9);
+    bin = (fit || parsed[parsed.length-1] || {}).tier || null;
+    if (!fit) notes.push('尺寸超出最大库位');
+  }
+  if (!bin) bin = tiers.find(t => t.name === w.defaultBin) || tiers[1] || tiers[0];
+
+  const perBin = Math.max(1, num(w.itemsPerBin, 1));
+  const dailyCost = num(bin.priceDay) / perBin;
+
+  const skuIdx = num(item && item.skuIndex, 1);
+  const freeDays = skuIdx <= 50 ? num(w.freeDaysFirst50, 60) : num(w.freeDaysAfter50, 7);
+  const stayDays = Math.max(0, num(w.turnoverDays, 45));
+  const billableDays = Math.max(0, stayDays - freeDays);
+  if (billableDays === 0) notes.push(`在仓${stayDays}天≤免租${freeDays}天`);
+
+  let multiplier = 1;
+  if (stayDays > num(w.slowMovingDays2, 60)) { multiplier = num(w.slowMovingMultiplier2, 2); notes.push(`>${w.slowMovingDays2}天 ×${multiplier}`); }
+  else if (stayDays > num(w.slowMovingDays1, 45)) { multiplier = num(w.slowMovingMultiplier1, 1.5); notes.push(`>${w.slowMovingDays1}天 ×${multiplier}`); }
+
+  return {
+    storageFeeRmb: r2(dailyCost * billableDays * multiplier),
+    bin, billableDays, dailyCost: r2(dailyCost), multiplier, notes, freeDays, stayDays
+  };
+}
+
+function calcOrderHandlingFee(wh) {
+  const w = Object.assign({}, DEFAULT_PRICING_CONFIG.warehouse, wh || {});
+  if (!w.enabled) return 0;
+  return r2(num(w.orderHandlingFeeRmb, 0));
+}
+
+function calcPricing(item, cfg) {
+  const c = Object.assign({}, DEFAULT_PRICING_CONFIG, cfg || {});
+  const e = Object.assign({}, DEFAULT_PRICING_CONFIG.etsy, (cfg && cfg.etsy) || {});
+  const wh = Object.assign({}, DEFAULT_PRICING_CONFIG.warehouse, (cfg && cfg.warehouse) || {});
+
+  const rawPrice = num(item && item.rawPrice, 0);
+  // Catalog album: freight always at fixed 100g unless forceShippingWeightKg is explicitly 0.
+  const forcedShipKg = c.forceShippingWeightKg;
+  const weightKg = (forcedShipKg === 0 || forcedShipKg === '0')
+    ? num(item && item.weightKg, c.defaultWeightKg)
+    : num(forcedShipKg, num(c.defaultWeightKg, 0.1)) || 0.1;
+  const rate = num(c.exchangeRate, 6.69) || 6.69;
+  const misc = num(c.miscFeeRmb, 0);
+  const mult = num(c.retailMultiplier, 1);
+
+  const ship = calcShippingFee(weightKg, c.shipCountry, c.shipMonth);
+  const store = calcStorageFee(item, wh);
+  const orderFee = calcOrderHandlingFee(wh);
+
+  const totalCostRmb = rawPrice > 0 ? rawPrice + ship.fee + store.storageFeeRmb + orderFee + misc : 0;
+  const totalCostUsd = totalCostRmb / rate;
+
+  let retail=0, drop=0, commission=0, myProfit=0, resellerProfit=0, etsyFeeTotal=0;
+
+  if (rawPrice > 0) {
+    // ★ 零售价 = 总成本¥ × 倍数（人民币数字直接当美金）
+    retail = r2(totalCostRmb * mult);
+    drop = r2(retail * num(c.dropRate, 0.60));
+    commission = r2(drop * num(c.commissionPct, 0) / 100);
+    etsyFeeTotal = r2(retail*(num(e.transactionPct)+num(e.paymentPct)+num(e.adsPct))/100 + num(e.paymentFixedUsd) + num(e.listingFeeUsd));
+    myProfit = r2(drop - totalCostUsd - commission);
+    resellerProfit = r2(retail - drop - etsyFeeTotal);
+  }
+
+  const cp = (item && item.customPrices) || {};
+  const hasCustomDrop = num(cp.dropship,0) > 0;
+  const hasCustomRetail = num(cp.etsy,0) > 0;
+  if (hasCustomRetail) retail = num(cp.etsy);
+  if (hasCustomDrop) drop = num(cp.dropship);
+  // 手工改过任一价格后，利润与费率随之重算，保证明细与合计自洽
+  if (rawPrice > 0 && (hasCustomDrop || hasCustomRetail)) {
+    commission = r2(drop * num(c.commissionPct, 0) / 100);
+    etsyFeeTotal = r2(retail*(num(e.transactionPct)+num(e.paymentPct)+num(e.adsPct))/100 + num(e.paymentFixedUsd) + num(e.listingFeeUsd));
+    myProfit = r2(drop - totalCostUsd - commission);
+    resellerProfit = r2(retail - drop - etsyFeeTotal);
+  }
+
+  return {
+    rawPrice, weightKg, rate, misc, retailMultiplier: mult,
+    shippingFee: ship.fee, shippingTier: ship.tier, shippingOverLimit: ship.overLimit,
+    shippingBreakdown: ship.breakdown, shippingCountry: ship.country, shippingMonth: ship.month,
+    shippingZoneName: (SHIPPING_ZONES[ship.country]||{}).nameCn || ship.country,
+    storageFee: store.storageFeeRmb, storageBin: store.bin, storageBillableDays: store.billableDays,
+    storageDailyCost: store.dailyCost, storageMultiplier: store.multiplier, storageNotes: store.notes,
+    storageFreeDays: store.freeDays, storageStayDays: store.stayDays,
+    orderHandlingFee: orderFee,
+    totalCostRmb: r2(totalCostRmb), totalCostUsd: r2(totalCostUsd),
+    retail, drop, msrp: r2(retail*1.4), dropRate: num(c.dropRate, 0.60),
+    commission, commissionPct: num(c.commissionPct, 0),
+    myProfit, myProfitRmb: r2(myProfit*rate),
+    resellerProfit, resellerProfitRmb: r2(resellerProfit*rate),
+    etsyFeeTotal,
+    myMarginPct: drop > 0 ? r2(myProfit/drop*100) : 0,
+    resellerMarginPct: retail > 0 ? r2(resellerProfit/retail*100) : 0,
+    isLoss: rawPrice > 0 && myProfit < 0
+  };
+}
+
+/* ============================================================
+ *  PART 2 — 应用状态 & 工具
+ * ============================================================ */
+
+let parsedItems = [];
+let categoryTree = {};
+let currentModalIndex = -1;
+let currentCategory = 'All';
+let currentSubCategory = 'All';
+let openCategory = null;
+let catEditMode = false;
+let dragState = null, dropIndicator = { el:null, pos:null }, isDraggingCategory = false;
+let APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG));
+let undoStack = [];
+const UNDO_LIMIT = 25;
+
+/** Catalog view: category browse vs Etsy-style shop plan */
+let catalogViewMode = 'category'; // 'category' | 'shops'
+let currentShopId = 'all';
+let shopPlan = { version: 1, maxPerShop: 200, builtAt: '', shops: [] };
+const LS_SHOP_PLAN = 'b2b_shop_plan_v6';
+const SHOP_MAX_PRODUCTS = 200;
+
+/* ---------- Toast ---------- */
+function toast(msg, type = '', ms = 2600) {
+  const box = $cpro('toastBox');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); }, ms);
+}
+
+/* ---------- 转义 ---------- */
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+/** 用于 onclick 内联字符串参数 */
+function A(s) { return esc(JSON.stringify(String(s == null ? '' : s))); }
+
+/** Normalize craft labels used for Etsy shop grouping. */
+function normalizeCraftName(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+  if (!s || s === '-' || s === '—' || /未标注|未知|null|undefined/i.test(s)) return '未标注工艺';
+  return s.slice(0, 48);
+}
+
+function craftOfItem(it) {
+  return normalizeCraftName(it && it.craft);
+}
+
+/** Rough English shop label for Etsy-style covers. */
+function craftToShopEnglish(craft) {
+  const map = {
+    '刺绣': 'Embroidery',
+    '激光雕刻': 'Laser Engraving',
+    '滴胶': 'Resin',
+    '木雕': 'Wood Carving',
+    '陶瓷': 'Ceramic',
+    '金属': 'Metalwork',
+    '皮革': 'Leather',
+    '编织': 'Weaving',
+    '印花': 'Print',
+    '未标注工艺': 'Mixed Craft',
+  };
+  if (map[craft]) return map[craft];
+  if (/^[A-Za-z0-9 .,&'/-]+$/.test(craft)) return craft;
+  return 'Handmade Craft';
+}
+
+function shopSlug(craft, part) {
+  const base = String(craft || 'craft')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28) || 'craft';
+  return `shop-${base}-${part}`;
+}
+
+/**
+ * Split catalog items into Etsy-style shops:
+ * same craft stays together; each shop capped at maxPerShop (default 200).
+ */
+function groupItemsIntoShopsByCraft(items, maxPerShop) {
+  const max = Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS);
+  const groups = new Map();
+  (items || []).forEach((it, idx) => {
+    const craft = craftOfItem(it);
+    if (!groups.has(craft)) groups.set(craft, []);
+    groups.get(craft).push({ it, idx });
+  });
+
+  const crafts = [...groups.keys()].sort((a, b) => {
+    if (a === '未标注工艺') return 1;
+    if (b === '未标注工艺') return -1;
+    return groups.get(b).length - groups.get(a).length || a.localeCompare(b, 'zh');
+  });
+
+  const shops = [];
+  crafts.forEach((craft) => {
+    const list = groups.get(craft).slice().sort((a, b) => {
+      const sa = num(a.it._seq, a.idx);
+      const sb = num(b.it._seq, b.idx);
+      return sa - sb;
+    });
+    const parts = Math.max(1, Math.ceil(list.length / max));
+    for (let p = 0; p < parts; p += 1) {
+      const slice = list.slice(p * max, (p + 1) * max);
+      const part = p + 1;
+      const en = craftToShopEnglish(craft);
+      const pad = String(part).padStart(2, '0');
+      const nameEn = parts > 1 ? `${en} Studio ${pad}` : `${en} Studio`;
+      const nameZh = parts > 1 ? `${craft} · 店铺 ${part}/${parts}` : `${craft} · Etsy 店铺`;
+      shops.push({
+        id: shopSlug(craft, part),
+        craft,
+        part,
+        parts,
+        nameEn,
+        nameZh,
+        count: slice.length,
+        itemSeqs: slice.map(({ it, idx }) => (it._seq != null ? it._seq : `idx:${idx}`)),
+        itemIndexes: slice.map(({ idx }) => idx),
+      });
+    }
+  });
+  return shops;
+}
+
+function saveShopPlan() {
+  try { localStorage.setItem(LS_SHOP_PLAN, JSON.stringify(shopPlan)); } catch (e) {}
+}
+
+function loadShopPlan() {
+  try {
+    const raw = localStorage.getItem(LS_SHOP_PLAN);
+    if (!raw) return;
+    const next = JSON.parse(raw);
+    if (next && Array.isArray(next.shops)) shopPlan = Object.assign({ version: 1, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next);
+  } catch (e) {}
+}
+
+function rebuildShopPlan(opts) {
+  opts = opts || {};
+  enrichCraftFromHubSupply();
+  const max = Number(opts.maxPerShop) || SHOP_MAX_PRODUCTS;
+  const shops = groupItemsIntoShopsByCraft(parsedItems, max);
+  // Persist shop assignment onto items for export stability.
+  parsedItems.forEach((it) => {
+    delete it.shop_id;
+    delete it.shop_name;
+    delete it.shop_name_en;
+  });
+  shops.forEach((shop) => {
+    shop.itemIndexes.forEach((idx) => {
+      const it = parsedItems[idx];
+      if (!it) return;
+      it.craft = shop.craft;
+      it.shop_id = shop.id;
+      it.shop_name = shop.nameZh;
+      it.shop_name_en = shop.nameEn;
+    });
+  });
+  shopPlan = {
+    version: 1,
+    maxPerShop: max,
+    builtAt: new Date().toISOString(),
+    shops: shops.map(({ itemIndexes, ...rest }) => rest),
+  };
+  saveShopPlan();
+  try { saveItems(true); } catch (e) {}
+  return shopPlan;
+}
+
+/** Pull craft from Hub supply localStorage when Catalog items lack it. */
+function enrichCraftFromHubSupply() {
+  let supply = [];
+  try {
+    const raw = localStorage.getItem('csh-static-hub-v1');
+    if (!raw) return 0;
+    const state = JSON.parse(raw);
+    supply = Array.isArray(state.supply) ? state.supply : [];
+  } catch (e) {
+    return 0;
+  }
+  if (!supply.length) return 0;
+  const byHub = new Map();
+  const byLink = new Map();
+  supply.forEach((p) => {
+    const craft = normalizeCraftName(p.craft);
+    const hubId = String(p.product_id || p.id || '').trim();
+    const link = String(p.link1688 || p.product_url || '').trim().toLowerCase();
+    if (hubId) byHub.set(hubId, craft);
+    if (link) byLink.set(link, craft);
+  });
+  let n = 0;
+  parsedItems.forEach((it) => {
+    if (it.craft && normalizeCraftName(it.craft) !== '未标注工艺') return;
+    const hubId = String(it.hub_product_id || '').trim();
+    const link = String(it.link1688 || '').trim().toLowerCase();
+    const craft = (hubId && byHub.get(hubId)) || (link && byLink.get(link)) || '';
+    if (craft && craft !== '未标注工艺') {
+      it.craft = craft;
+      n += 1;
+    } else if (!it.craft) {
+      it.craft = '未标注工艺';
+    }
+  });
+  return n;
+}
+
+function getShopById(id) {
+  return (shopPlan.shops || []).find((s) => s.id === id) || null;
+}
+
+function itemsForShop(shop) {
+  if (!shop) return [];
+  if (Array.isArray(shop.itemIndexes) && shop.itemIndexes.length) {
+    return shop.itemIndexes.map((i) => parsedItems[i]).filter(Boolean);
+  }
+  const set = new Set(shop.itemSeqs || []);
+  return parsedItems.filter((it, idx) => {
+    const key = it._seq != null ? it._seq : `idx:${idx}`;
+    return set.has(key) || it.shop_id === shop.id;
+  });
+}
+
+function setCatalogViewMode(mode) {
+  catalogViewMode = mode === 'shops' ? 'shops' : 'category';
+  const label = $cpro('sidebarModeLabel');
+  const catList = $cpro('categoryList');
+  const shopList = $cpro('shopPlanList');
+  const editBtn = $cpro('catEditBtn');
+  if (label) label.textContent = catalogViewMode === 'shops' ? '🏪 Etsy 店铺规划' : '📁 产品类目';
+  if (catList) catList.style.display = catalogViewMode === 'shops' ? 'none' : '';
+  if (shopList) shopList.style.display = catalogViewMode === 'shops' ? '' : 'none';
+  if (editBtn) editBtn.style.display = catalogViewMode === 'shops' ? 'none' : '';
+  if (catalogViewMode === 'shops') {
+    if (!shopPlan.shops.length) rebuildShopPlan();
+    renderShopPlanList();
+  } else {
+    renderCategories();
+  }
+  renderPages();
+  try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
+}
+
+function planEtsyShops() {
+  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  const plan = rebuildShopPlan({ maxPerShop: SHOP_MAX_PRODUCTS });
+  currentShopId = 'all';
+  setCatalogViewMode('shops');
+  const paste = $cpro('pasteZone');
+  const preview = $cpro('preview');
+  if (paste) paste.style.display = 'none';
+  if (preview) preview.style.display = 'block';
+  toast(`已按工艺拆成 ${plan.shops.length} 个 Etsy 店铺（每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
+}
+
+function switchShop(id) {
+  currentShopId = id || 'all';
+  renderShopPlanList();
+  renderPages();
+  try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
+}
+
+function renderShopPlanList() {
+  const host = $cpro('shopPlanList');
+  const totalEl = $cpro('totalCount');
+  if (!host) return;
+  const shops = shopPlan.shops || [];
+  const total = shops.reduce((n, s) => n + (s.count || 0), 0);
+  if (totalEl) totalEl.textContent = `${shops.length} 店 · ${total} 款`;
+
+  let html = `<button type="button" class="shop-plan-item ${currentShopId === 'all' ? 'active' : ''}" onclick="switchShop('all')">
+    <strong>全部店铺预览</strong>
+    <span>${shops.length} 店</span>
+  </button>`;
+  html += shops.map((s) => `<button type="button" class="shop-plan-item ${currentShopId === s.id ? 'active' : ''}" onclick="switchShop(${A(s.id)})">
+    <div class="shop-plan-item-main">
+      <strong>${esc(s.nameEn)}</strong>
+      <span class="shop-plan-zh">${esc(s.nameZh)}</span>
+    </div>
+    <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
+  </button>`).join('');
+  html += `<div class="shop-plan-hint">规则：同工艺进同一店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 导出 PDF 时每店先封面再产品页。</div>
+  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按工艺规划</button>`;
+  host.innerHTML = html;
+}
+
+function buildShopCoverHtml(shop, opts) {
+  opts = opts || {};
+  const items = opts.items || itemsForShop(shop);
+  const thumbs = items.slice(0, 8).map((it) => {
+    if (!it || !it.src) return `<div class="shop-cover-thumb empty">No img</div>`;
+    return `<div class="shop-cover-thumb"><img src="${esc(it.src)}" loading="lazy" referrerpolicy="no-referrer"></div>`;
+  }).join('');
+  const brand = esc(SETTINGS.compName || 'JURESO');
+  return `<section class="sheet shop-cover">
+    <div class="shop-cover-inner">
+      <p class="shop-cover-brand">${brand} · Etsy Shop Plan</p>
+      <h1 class="shop-cover-title">${esc(shop.nameEn)}</h1>
+      <p class="shop-cover-sub">${esc(shop.nameZh)}</p>
+      <div class="shop-cover-meta">
+        <span>Craft / 工艺：${esc(shop.craft)}</span>
+        <span>${shop.count} listings</span>
+        <span>Cap ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}/shop</span>
+        ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
+      </div>
+      <div class="shop-cover-grid">${thumbs || '<div class="shop-cover-thumb empty">Empty</div>'}</div>
+      <p class="shop-cover-foot">Same-craft assortment · ready for Etsy-style album PDF</p>
+    </div>
+  </section>`;
+}
+
+function buildShopCatalogHtml(shopsOrId, opts) {
+  opts = opts || {};
+  const shops = Array.isArray(shopsOrId)
+    ? shopsOrId
+    : shopsOrId && shopsOrId !== 'all'
+      ? [getShopById(shopsOrId)].filter(Boolean)
+      : (shopPlan.shops || []);
+  if (!shops.length) {
+    return buildPaginatedCatalogHtml([], opts);
+  }
+
+  const { printRows, printCols, perPage } = getPrintLayout();
+  const d = getPrintDensity(printRows);
+  const bg = SETTINGS.bgStyle || 'bg-gray';
+  const zoom = num(SETTINGS.imgZoom, 1);
+  const brand = esc(SETTINGS.compName || 'JURESO');
+  const sections = [];
+
+  shops.forEach((shop) => {
+    const items = itemsForShop(shop);
+    sections.push(buildShopCoverHtml(shop, { items }));
+    for (let i = 0; i < items.length; i += perPage) {
+      const chunk = items.slice(i, i + perPage);
+      const cards = chunk.map((it) => buildCatalogCardHtml(it, { bg })).join('');
+      const pageNo = Math.floor(i / perPage) + 1;
+      const pageTotal = Math.ceil(items.length / perPage) || 1;
+      sections.push(`<section class="sheet">
+        <header class="sheet-head">
+          <strong>${esc(shop.nameEn)}</strong>
+          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.craft)}</span>
+        </header>
+        <div class="catalog-grid">${cards}</div>
+      </section>`);
+    }
+  });
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${brand} — Etsy Shop Catalog</title>
+<style>
+  :root { --img-zoom: ${zoom}; --cols: ${printCols}; --rows: ${printRows}; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #222;
+    font-family: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 210mm; min-height: 297mm; padding: ${d.sheetPad}; page-break-after: always; break-after: page;
+    display: flex; flex-direction: column; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center;
+    margin: ${d.headMargin}; padding: ${d.headPad}; border-bottom: 1px solid #e5e7eb;
+    font-size: ${d.headSize}; color: #64748b; flex: 0 0 auto; line-height: 1.1;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .sheet-head strong { font-size: ${d.headStrong}; color: #111; font-weight: 700; }
+  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr));
+    grid-template-rows: repeat(${printRows}, minmax(0, 1fr)); gap: ${d.gap};
+    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
+  .card { border: 1px solid #ddd; border-radius: 3px; padding: ${d.cardPad}; background: #fff;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    break-inside: avoid; page-break-inside: avoid;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .img-box { height: ${d.imgH}; flex: 0 0 ${d.imgH}; display: flex; align-items: center; justify-content: center;
+    padding: 1px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; }
+  .img-box.bg-white { background: #fff; }
+  .img-box.bg-gray { background: #f5f5f5; }
+  .img-box.bg-blue { background: #e3ecf5; }
+  .img-box.bg-beige { background: #fdfbf7; }
+  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
+  .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
+  .card h3 { margin: 0 0 2px; font-size: ${d.titleSize}; line-height: 1.2; height: ${d.titleH}; overflow: hidden; font-weight: 600; flex: 0 0 auto; }
+  .price-list { display: flex; flex-direction: column; gap: 0; background: #f9f9f9; padding: ${d.pricePad}; border-radius: 3px; margin-top: auto; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.25; }
+  .price-label { color: #666; }
+  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
+  .price-line.dropship strong { color: #d93025; }
+  .price-line.etsy strong { color: #1976d2; }
+  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }
+  .shop-cover { background: linear-gradient(160deg, #f7f3ee 0%, #ffffff 45%, #eef3f8 100%); }
+  .shop-cover-inner { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 12mm 8mm; }
+  .shop-cover-brand { margin: 0 0 8mm; letter-spacing: 0.18em; text-transform: uppercase; font-size: 11px; color: #7c6a58;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .shop-cover-title { margin: 0; font-size: 34px; line-height: 1.15; color: #1f2937; font-weight: 700; }
+  .shop-cover-sub { margin: 4mm 0 8mm; font-size: 14px; color: #64748b;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .shop-cover-meta { display: flex; flex-wrap: wrap; gap: 3mm; margin-bottom: 10mm;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 11px; color: #475569; }
+  .shop-cover-meta span { border: 1px solid #dbe2ea; background: rgba(255,255,255,.75); padding: 2mm 3mm; border-radius: 999px; }
+  .shop-cover-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; max-width: 170mm; }
+  .shop-cover-thumb { aspect-ratio: 1; background: #fff; border: 1px solid #e5e7eb; border-radius: 4px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; }
+  .shop-cover-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .shop-cover-thumb.empty { color: #94a3b8; font-size: 10px; }
+  .shop-cover-foot { margin-top: 10mm; font-size: 11px; color: #94a3b8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  @page { size: A4 portrait; margin: 0; }
+  @media print {
+    html, body { width: 210mm; height: auto; background: #fff; }
+    .sheet { width: 210mm; height: 297mm; min-height: 297mm; max-height: 297mm; padding: ${d.sheetPad}; margin: 0;
+      overflow: hidden; page-break-inside: avoid; }
+    .catalog-grid { height: ${d.gridH}; }
+  }
+  @media screen {
+    body { background: #e8eaed; padding: 16px; }
+    .sheet { max-width: 210mm; margin: 0 auto 16px; background: #fff;
+      box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+  }
+</style>
+</head>
+<body>
+${sections.join('\n')}
+${opts.autoPrint ? `<script>
+  window.addEventListener('load', function () {
+    setTimeout(function () { window.focus(); window.print(); }, 250);
+  });
+<\/script>` : ''}
+</body>
+</html>`;
+}
+
+function openPrintHtml(html, successMsg) {
+  try {
+    const old = document.getElementById('catalog-print-frame');
+    if (old) old.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'catalog-print-frame';
+    iframe.setAttribute('title', 'Catalog Pro Print');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentDocument || iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+        if (successMsg) toast(successMsg, 'ok', 3500);
+      } catch (err) {
+        console.error(err);
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Shop_Catalog_${new Date().toISOString().slice(0, 10)}.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        toast('已下载店铺画册，请打开后打印/导出 PDF', 'warn', 5000);
+      }
+    }, 350);
+    return true;
+  } catch (err) {
+    console.error(err);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Shop_Catalog_${new Date().toISOString().slice(0, 10)}.html`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('已下载店铺画册 HTML', 'ok', 4000);
+    return false;
+  }
+}
+
+function exportShopCatalog() {
+  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+  if (!shopPlan.shops.length) rebuildShopPlan();
+  const target = currentShopId && currentShopId !== 'all' ? currentShopId : 'all';
+  const shops = target === 'all' ? shopPlan.shops : [getShopById(target)].filter(Boolean);
+  if (!shops.length) return toast('请先点击「店铺规划」', 'warn');
+  const html = buildShopCatalogHtml(shops, { autoPrint: false });
+  openPrintHtml(html, `店铺画册打印（${shops.length} 店，含封面页）`);
+}
+
+/* ============================================================
+ *  Logo / watermark scan (client-side heuristics)
+ *  - Flag / delete SKUs with corner logos or stamp overlays
+ *  - Optional light clean: crop corners (common 1688 watermark placement)
+ * ============================================================ */
+
+let logoScanBusy = false;
+let logoScanResults = []; // { idx, title, verdict, score, reason, corners }
+
+function loadImageForScan(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const isData = /^data:image\//i.test(src);
+    if (!isData) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image_load_failed'));
+    img.src = src;
+  });
+}
+
+function regionStats(data, w, h, x0, y0, x1, y1) {
+  const xa = Math.max(0, Math.floor(x0));
+  const ya = Math.max(0, Math.floor(y0));
+  const xb = Math.min(w, Math.ceil(x1));
+  const yb = Math.min(h, Math.ceil(y1));
+  let n = 0;
+  let sum = 0;
+  let sum2 = 0;
+  let edge = 0;
+  let sat = 0;
+  let brightHi = 0;
+  let brightLo = 0;
+  for (let y = ya; y < yb; y += 1) {
+    for (let x = xa; x < xb; x += 1) {
+      const i = (y * w + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      if (a < 20) continue;
+      const yv = 0.299 * r + 0.587 * g + 0.114 * b;
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      const s = mx === 0 ? 0 : (mx - mn) / mx;
+      sum += yv;
+      sum2 += yv * yv;
+      sat += s;
+      if (yv > 220) brightHi += 1;
+      if (yv < 40) brightLo += 1;
+      n += 1;
+      if (x + 1 < xb && y + 1 < yb) {
+        const j = (y * w + x + 1) * 4;
+        const k = ((y + 1) * w + x) * 4;
+        const y2 = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
+        const y3 = 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2];
+        if (Math.abs(yv - y2) > 28 || Math.abs(yv - y3) > 28) edge += 1;
+      }
+    }
+  }
+  if (!n) return { n: 0, mean: 0, std: 0, edgeRate: 0, satMean: 0, hiRate: 0, loRate: 0 };
+  const mean = sum / n;
+  const variance = Math.max(0, sum2 / n - mean * mean);
+  return {
+    n,
+    mean,
+    std: Math.sqrt(variance),
+    edgeRate: edge / n,
+    satMean: sat / n,
+    hiRate: brightHi / n,
+    loRate: brightLo / n,
+  };
+}
+
+function scoreCornerForLogo(st) {
+  if (!st.n) return 0;
+  // Logos/watermarks: sharp edges + either high-contrast text OR semi-uniform stamp with edges.
+  let score = 0;
+  if (st.edgeRate > 0.12) score += 0.35;
+  if (st.edgeRate > 0.2) score += 0.2;
+  if (st.std > 38 && st.edgeRate > 0.08) score += 0.2;
+  if (st.satMean > 0.22 && st.edgeRate > 0.1) score += 0.15; // colored brand marks
+  if ((st.hiRate > 0.25 || st.loRate > 0.2) && st.edgeRate > 0.1) score += 0.15; // white/black text stamps
+  if (st.std < 18 && st.edgeRate < 0.05) score -= 0.2; // flat background
+  return Math.max(0, Math.min(1, score));
+}
+
+/** Analyze one image source; returns verdict clean|suspect|logo|unreadable|empty */
+async function analyzeImageLogoWatermark(src) {
+  const url = safeSrc(src);
+  if (!url) return { verdict: 'empty', score: 0, reason: '无图', corners: {} };
+  try {
+    const img = await loadImageForScan(url);
+    const tw = Math.min(360, img.naturalWidth || img.width || 0);
+    const th = Math.min(360, img.naturalHeight || img.height || 0);
+    if (tw < 24 || th < 24) return { verdict: 'unreadable', score: 0, reason: '图片过小', corners: {} };
+    const canvas = document.createElement('canvas');
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, tw, th);
+    let data;
+    try {
+      data = ctx.getImageData(0, 0, tw, th).data;
+    } catch (err) {
+      return { verdict: 'unreadable', score: 0, reason: '跨域无法读像素', corners: {} };
+    }
+    const cw = Math.floor(tw * 0.22);
+    const ch = Math.floor(th * 0.22);
+    const corners = {
+      tl: regionStats(data, tw, th, 0, 0, cw, ch),
+      tr: regionStats(data, tw, th, tw - cw, 0, tw, ch),
+      bl: regionStats(data, tw, th, 0, th - ch, cw, th),
+      br: regionStats(data, tw, th, tw - cw, th - ch, tw, th),
+    };
+    const center = regionStats(data, tw, th, tw * 0.3, th * 0.3, tw * 0.7, th * 0.7);
+    const cornerScores = {
+      tl: scoreCornerForLogo(corners.tl),
+      tr: scoreCornerForLogo(corners.tr),
+      bl: scoreCornerForLogo(corners.bl),
+      br: scoreCornerForLogo(corners.br),
+    };
+    const ranked = Object.entries(cornerScores).sort((a, b) => b[1] - a[1]);
+    const best = ranked[0][1];
+    const second = ranked[1][1];
+    const centerEdge = center.edgeRate || 0;
+    // Prefer corners that are busier than the product center (typical watermark).
+    let score = best;
+    if (best > centerEdge + 0.05) score += 0.08;
+    if (second > 0.35) score += 0.08; // multi-corner stamps
+    score = Math.max(0, Math.min(1, score));
+
+    let verdict = 'clean';
+    let reason = '四角干净';
+    if (score >= 0.55) {
+      verdict = 'logo';
+      reason = `疑似角标/Logo（${ranked[0][0].toUpperCase()} ${(score * 100).toFixed(0)}%）`;
+    } else if (score >= 0.38) {
+      verdict = 'suspect';
+      reason = `可能有水印（${ranked[0][0].toUpperCase()} ${(score * 100).toFixed(0)}%）`;
+    }
+    return { verdict, score, reason, corners: cornerScores };
+  } catch (err) {
+    return { verdict: 'unreadable', score: 0, reason: '无法加载图片', corners: {} };
+  }
+}
+
+function closeLogoScanPanel() {
+  const panel = $cpro('logoScanPanel');
+  if (panel) panel.hidden = true;
+}
+
+function openLogoScanPanel() {
+  const panel = $cpro('logoScanPanel');
+  if (panel) panel.hidden = false;
+}
+
+function renderLogoScanPanel() {
+  const summary = $cpro('logoScanSummary');
+  const list = $cpro('logoScanList');
+  if (!summary || !list) return;
+  const logo = logoScanResults.filter((r) => r.verdict === 'logo').length;
+  const suspect = logoScanResults.filter((r) => r.verdict === 'suspect').length;
+  const clean = logoScanResults.filter((r) => r.verdict === 'clean').length;
+  const unread = logoScanResults.filter((r) => r.verdict === 'unreadable' || r.verdict === 'empty').length;
+  summary.textContent = `扫描 ${logoScanResults.length} 款：含水印/Logo ${logo} · 可疑 ${suspect} · 干净 ${clean} · 无法检测 ${unread}`;
+  const flagged = logoScanResults
+    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect')
+    .sort((a, b) => b.score - a.score);
+  list.innerHTML = flagged.length
+    ? flagged
+        .slice(0, 80)
+        .map(
+          (r) => `<div class="logo-scan-row ${r.verdict}">
+        <button type="button" class="ghost small" onclick="openModal(${r.idx})">看图</button>
+        <span class="logo-scan-badge">${r.verdict === 'logo' ? 'Logo' : '可疑'}</span>
+        <span class="logo-scan-title">${esc(r.title)}</span>
+        <span class="logo-scan-reason">${esc(r.reason)}</span>
+      </div>`,
+        )
+        .join('')
+    : `<p class="muted">没有需要处理的疑似水印/Logo 款（或全部无法检测）。</p>`;
+  openLogoScanPanel();
+}
+
+async function scanLogoWatermarks() {
+  if (logoScanBusy) return toast('正在扫描，请稍候…', 'warn');
+  if (!parsedItems.length) return toast('请先导入画册产品', 'warn');
+  logoScanBusy = true;
+  const loading = $cpro('loadingOverlay');
+  const loadingText = $cpro('loadingText');
+  const loadingSub = $cpro('loadingSubText');
+  if (loading) loading.classList.add('show');
+  if (loadingText) loadingText.textContent = '正在扫描水印 / Logo…';
+  pushUndo('扫描水印/Logo');
+
+  const results = [];
+  const chunk = 6;
+  try {
+    for (let i = 0; i < parsedItems.length; i += chunk) {
+      const slice = parsedItems.slice(i, i + chunk);
+      if (loadingSub) {
+        loadingSub.textContent = `已分析 ${Math.min(i + slice.length, parsedItems.length)} / ${parsedItems.length}`;
+      }
+      const part = await Promise.all(
+        slice.map(async (it, j) => {
+          const idx = i + j;
+          const analysis = await analyzeImageLogoWatermark(it.src);
+          it.logo_flag = analysis.verdict;
+          it.logo_score = Number(analysis.score.toFixed(3));
+          it.logo_reason = analysis.reason;
+          return {
+            idx,
+            title: it.title || `商品 ${idx + 1}`,
+            verdict: analysis.verdict,
+            score: analysis.score,
+            reason: analysis.reason,
+            corners: analysis.corners,
+          };
+        }),
+      );
+      results.push(...part);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    logoScanResults = results;
+    saveItems(true);
+    renderLogoScanPanel();
+    renderPages();
+    const flagged = results.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect').length;
+    toast(`扫描完成：${flagged} 款疑似含水印/Logo`, flagged ? 'warn' : 'ok', 4000);
+  } catch (err) {
+    console.error(err);
+    toast('扫描失败', 'err');
+  } finally {
+    logoScanBusy = false;
+    if (loading) loading.classList.remove('show');
+  }
+}
+
+function deleteLogoFlaggedItems() {
+  const idxs = logoScanResults
+    .filter((r) => r.verdict === 'logo' || r.verdict === 'suspect')
+    .map((r) => r.idx)
+    .sort((a, b) => b - a);
+  if (!idxs.length) return toast('没有可删除的标记款', 'warn');
+  if (!confirm(`确认删除 ${idxs.length} 个疑似含水印/Logo 的产品？`)) return;
+  pushUndo('删除含水印/Logo 款');
+  idxs.forEach((idx) => {
+    if (idx >= 0 && idx < parsedItems.length) parsedItems.splice(idx, 1);
+  });
+  logoScanResults = [];
+  saveItems(true);
+  closeLogoScanPanel();
+  renderCategories();
+  renderPages();
+  toast(`已删除 ${idxs.length} 款`, 'ok');
+}
+
+function cropImageCornersDataUrl(src, cropRatio) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const img = await loadImageForScan(src);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const ratio = Math.min(0.18, Math.max(0.04, Number(cropRatio) || 0.08));
+      const cutX = Math.floor(w * ratio);
+      const cutY = Math.floor(h * ratio);
+      const nw = Math.max(8, w - cutX * 2);
+      const nh = Math.max(8, h - cutY * 2);
+      const canvas = document.createElement('canvas');
+      canvas.width = nw;
+      canvas.height = nh;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, cutX, cutY, nw, nh, 0, 0, nw, nh);
+      resolve(canvas.toDataURL('image/jpeg', 0.92));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function cropLogoFlaggedCorners() {
+  const targets = logoScanResults.filter((r) => r.verdict === 'logo' || r.verdict === 'suspect');
+  if (!targets.length) return toast('没有可处理的标记款', 'warn');
+  if (!confirm(`对 ${targets.length} 款做四角裁切去水印？适合角标型水印；中心大 logo 请改用删除。`)) return;
+  pushUndo('四角裁切去水印');
+  let ok = 0;
+  let fail = 0;
+  for (const r of targets) {
+    const it = parsedItems[r.idx];
+    if (!it || !it.src) {
+      fail += 1;
+      continue;
+    }
+    try {
+      const next = await cropImageCornersDataUrl(it.src, 0.09);
+      it.src = next;
+      it.logo_flag = 'cropped';
+      it.logo_reason = '已四角裁切';
+      it.logo_score = 0;
+      ok += 1;
+    } catch (err) {
+      fail += 1;
+    }
+    if (ok % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+  }
+  saveItems(true);
+  // Refresh scan list statuses
+  logoScanResults = logoScanResults.map((r) => {
+    if (r.verdict !== 'logo' && r.verdict !== 'suspect') return r;
+    const it = parsedItems[r.idx];
+    if (it && it.logo_flag === 'cropped') {
+      return { ...r, verdict: 'clean', score: 0, reason: '已四角裁切' };
+    }
+    return r;
+  });
+  renderLogoScanPanel();
+  renderPages();
+  toast(`裁切完成：成功 ${ok}，失败 ${fail}（多为跨域外链）`, ok ? 'ok' : 'warn', 4500);
+}
+
+function clearLogoFlags() {
+  parsedItems.forEach((it) => {
+    delete it.logo_flag;
+    delete it.logo_score;
+    delete it.logo_reason;
+  });
+  logoScanResults = [];
+  saveItems(true);
+  closeLogoScanPanel();
+  renderPages();
+  toast('已清除水印标记', 'ok');
+}
+
+/** 安全图片 URL：只允许 http/https/data:image */
+function safeSrc(src) {
+  const s = String(src || '').trim();
+  if (!s) return '';
+  if (/^data:image\//i.test(s)) return s;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return 'https:' + s;
+  return '';
+}
+
+/* ---------- 类目树 ---------- */
+const DEFAULT_CATEGORY_TREE = {
+  "节庆主题": ["美国节日","重要节日","人生礼赞","季节礼选","深情怀念"],
+  "兴趣主题": ["体育运动","居家生活","户外娱乐","爱宠人士"],
+  "人物主题": ["送她礼物","送他礼物"],
+  "文创主题": ["收纳整理","家居装饰","餐饮用具","家用纺织","餐桌装饰","节庆派对","家清个护","户外园林","宠物用品","手机配件","服装配饰","珠宝手表","钱包箱包","汽摩用品","玩具游戏","美容健康","办公文具"]
+};
+function cloneTree(t) { return JSON.parse(JSON.stringify(t)); }
+
+const keywordMap = [
+  { l1:"节庆主题", l2:"美国节日", kw:/独立日|劳动节|母亲节|父亲节|退伍军人节|感恩节|万圣节|圣诞节|复活节|Christmas|Halloween/i },
+  { l1:"节庆主题", l2:"重要节日", kw:/春节|情人节|妇女节|护士节|教师节|Valentine/i },
+  { l1:"节庆主题", l2:"人生礼赞", kw:/新生儿|生日|周年|毕业|订婚|乔迁|退休|Birthday|Anniversary|Wedding/i },
+  { l1:"节庆主题", l2:"季节礼选", kw:/婚礼季|度假季|毕业季|返校季|网络星期一|黑色星期五|Black Friday/i },
+  { l1:"节庆主题", l2:"深情怀念", kw:/宠物纪念|悼念亲人|Memorial/i },
+  { l1:"兴趣主题", l2:"体育运动", kw:/高尔夫|曲棍球|羽毛球|乒乓球|足球|垒球|棒球|篮球|排球|网球|橄榄球|Sport/i },
+  { l1:"兴趣主题", l2:"居家生活", kw:/园艺|健身|游泳|阅读|缝纫|瑜伽|音乐|烘焙|烧烤|Yoga|Fitness/i },
+  { l1:"兴趣主题", l2:"户外娱乐", kw:/野营|钓鱼|狩猎|旅行|徒步|划船|骑行|卡车|Camping|Fishing/i },
+  { l1:"兴趣主题", l2:"爱宠人士", kw:/爱猫人士|爱狗人士|其它宠物|Pet|Dog|Cat|Puppy/i },
+  { l1:"人物主题", l2:"送她礼物", kw:/奶奶|妈妈|妻子|女朋友|姐妹|闺蜜|女儿|孙女|Gift for Her|Mom|Wife/i },
+  { l1:"人物主题", l2:"送他礼物", kw:/爷爷|爸爸|丈夫|男朋友|兄弟|朋友|儿子|孙子|Gift for Him|Dad|Husband/i },
+  { l1:"文创主题", l2:"收纳整理", kw:/首饰盒|眼镜盒|收纳包|帆布袋|手提袋|沙滩包|收纳篮|储物盒/i },
+  { l1:"文创主题", l2:"家居装饰", kw:/贴纸|挂画|工艺品|时钟|照片|墙贴|花盆|花瓶|捕光器|门牌|窗帘|抱枕|相框/i },
+  { l1:"文创主题", l2:"餐饮用具", kw:/玻璃杯|马克杯|杯垫|水杯|酒杯|保温杯|开瓶器|酒壶|饭盒|隔热垫|切菜板/i },
+  { l1:"文创主题", l2:"家用纺织", kw:/沙滩巾|干发帽|浴巾|毛巾|浴帘|地毯|地垫|抱枕套|被套|枕套/i },
+  { l1:"文创主题", l2:"餐桌装饰", kw:/椅套|烛台|桌布|纸巾盒|餐巾|餐垫|桌旗/i },
+  { l1:"文创主题", l2:"节庆派对", kw:/礼品盒|礼品袋|海报|横幅|气球|邀请函/i },
+  { l1:"文创主题", l2:"家清个护", kw:/衣架|洗手|袖套|围裙|洗碗巾|手帕巾/i },
+  { l1:"文创主题", l2:"户外园林", kw:/花园旗|花园桩|园艺摆件|风铃|门铃|雨伞/i },
+  { l1:"文创主题", l2:"珠宝手表", kw:/项链|戒指|耳环|手链|手表|Jewelry|Necklace|Ring/i },
+  { l1:"文创主题", l2:"服装配饰", kw:/衣服|T恤|卫衣|帽子|围巾|Shirt|Hoodie|Clothing/i }
+];
+
+function autoCategorize(title, rawCat) {
+  rawCat = String(rawCat || '').trim();
+  if (rawCat) {
+    if (categoryTree[rawCat]) return { l1: rawCat, l2: (categoryTree[rawCat] && categoryTree[rawCat][0]) || '默认' };
+    for (const l1 in categoryTree) if ((categoryTree[l1]||[]).includes(rawCat)) return { l1, l2: rawCat };
+    const m = rawCat.match(/^(.*?)[\/>\-|](.*)$/);
+    if (m) {
+      const l1 = m[1].trim() || '未分类';
+      const l2 = m[2].trim() || '默认';
+      if (!categoryTree[l1]) categoryTree[l1] = [];
+      if (!categoryTree[l1].includes(l2)) categoryTree[l1].push(l2);
+      return { l1, l2 };
+    }
+    if (!categoryTree[rawCat]) categoryTree[rawCat] = ['默认'];
+    return { l1: rawCat, l2: '默认' };
+  }
+  const text = String(title || '');
+  for (const r of keywordMap) if (r.kw.test(text)) return { l1: r.l1, l2: r.l2 };
+  const f = Object.keys(categoryTree)[0];
+  return { l1: f || '未分类', l2: (categoryTree[f] && categoryTree[f][0]) || '未分类' };
+}
+
+function ensureUncategorized() {
+  if (!parsedItems.some(i => i.categoryL1 === '未分类')) return;
+  if (!categoryTree['未分类']) categoryTree['未分类'] = ['未分类'];
+  else if (!categoryTree['未分类'].includes('未分类')) categoryTree['未分类'].push('未分类');
+}
+function normalizeItemCategories() {
+  parsedItems.forEach(it => {
+    if (!it.categoryL1 || !categoryTree[it.categoryL1]) { it.categoryL1 = '未分类'; it.categoryL2 = '未分类'; }
+    else if (!(categoryTree[it.categoryL1]||[]).includes(it.categoryL2)) {
+      it.categoryL2 = (categoryTree[it.categoryL1]||[])[0] || '未分类';
+    }
+  });
+  ensureUncategorized();
+}
+
+/* ============================================================
+ *  PART 3 — 持久化（带配额保护 + 图片剥离降级）
+ * ============================================================ */
+
+const LS_ITEMS = 'b2b_catalog_items_v6';
+const LS_TREE  = 'b2b_category_tree_v6';
+const LS_CFG   = 'b2b_pricing_config_v6';
+
+function loadState() {
+  // 类目树
+  try {
+    const s = localStorage.getItem(LS_TREE);
+    const t = s ? JSON.parse(s) : null;
+    categoryTree = (t && typeof t === 'object' && Object.keys(t).length) ? t : cloneTree(DEFAULT_CATEGORY_TREE);
+  } catch (e) { categoryTree = cloneTree(DEFAULT_CATEGORY_TREE); }
+
+  // 配置
+  try {
+    const s = localStorage.getItem(LS_CFG);
+    if (s) APP_CFG = deepMerge(JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)), JSON.parse(s));
+  } catch (e) { APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)); }
+
+  // Migrate: catalog shipping weight locked to 100g for all SKUs.
+  let cfgDirty = false;
+  if (num(APP_CFG.forceShippingWeightKg, -1) !== 0.1 || num(APP_CFG.defaultWeightKg, 0) !== 0.1) {
+    APP_CFG.forceShippingWeightKg = 0.1;
+    APP_CFG.defaultWeightKg = 0.1;
+    cfgDirty = true;
+  }
+  // Migrate: no team commission; dropship = 60% of retail.
+  if (num(APP_CFG.commissionPct, -1) !== 0 || Math.abs(num(APP_CFG.dropRate, 0) - 0.6) > 1e-9) {
+    APP_CFG.commissionPct = 0;
+    APP_CFG.dropRate = 0.6;
+    cfgDirty = true;
+  }
+  // Migrate: remove misc fee and order handling fee from catalog costing.
+  if (num(APP_CFG.miscFeeRmb, -1) !== 0) {
+    APP_CFG.miscFeeRmb = 0;
+    cfgDirty = true;
+  }
+  if (!APP_CFG.warehouse || typeof APP_CFG.warehouse !== 'object') APP_CFG.warehouse = {};
+  if (num(APP_CFG.warehouse.orderHandlingFeeRmb, -1) !== 0) {
+    APP_CFG.warehouse.orderHandlingFeeRmb = 0;
+    cfgDirty = true;
+  }
+  if (cfgDirty) {
+    try { saveCfg(); } catch (e) {}
+  }
+
+  // 汇率：优先用上次取到的（含手动），否则用内置基准值
+  const fx = loadFxMeta();
+  if (fx && num(fx.rate, 0) > 0) APP_CFG.exchangeRate = fx.rate;
+  else APP_CFG.exchangeRate = num(APP_CFG.exchangeRate, 6.69) || 6.69;
+
+  // 商品
+  try {
+    const s = localStorage.getItem(LS_ITEMS);
+    if (s) { parsedItems = JSON.parse(s) || []; normalizeItemCategories(); }
+  } catch (e) { parsedItems = []; }
+}
+
+function deepMerge(base, patch) {
+  if (!patch || typeof patch !== 'object') return base;
+  for (const k of Object.keys(patch)) {
+    if (patch[k] && typeof patch[k] === 'object' && !Array.isArray(patch[k])) {
+      base[k] = deepMerge(base[k] && typeof base[k] === 'object' ? base[k] : {}, patch[k]);
+    } else if (patch[k] !== undefined) {
+      base[k] = patch[k];
+    }
+  }
+  return base;
+}
+
+/** 保存商品，超配额时自动剥离 base64 图片重试 */
+function saveItems(silent) {
+  try {
+    localStorage.setItem(LS_ITEMS, JSON.stringify(parsedItems));
+    return true;
+  } catch (e) {
+    // 配额超限 → 尝试剥离 base64 图片
+    try {
+      const light = parsedItems.map(it => {
+        if (it.src && /^data:image\//i.test(it.src) && it.src.length > 200000) {
+          return Object.assign({}, it, { src: '', srcStripped: true });
+        }
+        return it;
+      });
+      localStorage.setItem(LS_ITEMS, JSON.stringify(light));
+      const n = light.filter(i => i.srcStripped).length;
+      if (!silent) toast(`存储空间不足，${n} 张内嵌图片未能保存（原图仍在当前页面）`, 'warn', 5000);
+      return true;
+    } catch (e2) {
+      if (!silent) toast('本地存储失败！请立即「导出存档」备份数据', 'err', 6000);
+      return false;
+    }
+  }
+}
+function saveTree() { try { localStorage.setItem(LS_TREE, JSON.stringify(categoryTree)); } catch (e) { toast('类目保存失败','err'); } }
+function saveCfg()  { try { localStorage.setItem(LS_CFG, JSON.stringify(APP_CFG)); } catch (e) {} }
+
+/* ---------- 撤销栈 ---------- */
+function pushUndo(label) {
+  undoStack.push({ label, items: JSON.stringify(parsedItems), tree: JSON.stringify(categoryTree) });
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  const btn = $cpro('undoBtn');
+  if (btn) { btn.disabled = false; btn.title = '撤销：' + label + ' (Ctrl+Z)'; }
+}
+function undo() {
+  if (!undoStack.length) return toast('没有可撤销的操作', 'warn');
+  const s = undoStack.pop();
+  parsedItems = JSON.parse(s.items);
+  categoryTree = JSON.parse(s.tree);
+  normalizeItemCategories();
+  saveItems(true); saveTree();
+  renderCategories(); renderPages();
+  toast('已撤销：' + s.label, 'ok');
+  const btn = $cpro('undoBtn');
+  if (btn) {
+    btn.disabled = undoStack.length === 0;
+    if (undoStack.length) btn.title = '撤销：' + undoStack[undoStack.length-1].label + ' (Ctrl+Z)';
+  }
+}
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
+    e.preventDefault(); undo();
+  }
+});
+
+/* ============================================================
+ *  PART 4 — 设置面板（动态渲染）
+ * ============================================================ */
+
+/* ---------- 实时汇率 ---------- */
+const FX_LS = 'b2b_fx_v6';
+const FX_ENDPOINTS = [
+  'https://open.er-api.com/v6/latest/USD',
+  'https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY'
+];
+
+function loadFxMeta() {
+  try {
+    const s = JSON.parse(localStorage.getItem(FX_LS) || 'null');
+    if (s && num(s.rate, 0) > 0) return s;
+  } catch (e) {}
+  return null;
+}
+function saveFxMeta(meta) {
+  try { localStorage.setItem(FX_LS, JSON.stringify(meta)); } catch (e) {}
+}
+function fxStatusText() {
+  const m = loadFxMeta();
+  if (!m) return '当前为手动汇率';
+  const src = m.manual ? '手动' : '实时';
+  return `${src} · 更新于 ${m.date || '—'}`;
+}
+function setFxManual(v) {
+  const r = parseFloat(v);
+  if (!Number.isFinite(r) || r <= 0) return;
+  APP_CFG.exchangeRate = r;
+  saveCfg();
+  saveFxMeta({ rate: r, date: new Date().toISOString().slice(0, 10), manual: true });
+  renderPages();
+  const el = $cpro('fxStatus');
+  if (el) el.textContent = fxStatusText();
+  toast(`汇率已手动设为 1 USD = ${r} CNY`, 'ok');
+}
+
+/**
+ * 拉取实时汇率（USD→CNY）。
+ * @param {boolean} notify 是否弹提示
+ * @returns {Promise<number|null>} 成功返回汇率，失败返回 null
+ */
+async function fetchLiveRate(notify) {
+  const btn = $cpro('fxBtn');
+  const status = $cpro('fxStatus');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 获取中…'; }
+  if (status) status.textContent = '正在连接汇率服务…';
+
+  let rate = null, date = '';
+
+  for (const url of FX_ENDPOINTS) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const d = await res.json();
+
+      // open.er-api.com: { result, time_last_update_utc, rates:{CNY} }
+      // frankfurter:     { date, rates:{CNY} }
+      const r = d && d.rates && num(d.rates.CNY, 0);
+      if (r > 0 && r < 20) {
+        rate = Math.round(r * 10000) / 10000;
+        date = (d.time_last_update_utc ? new Date(d.time_last_update_utc) : new Date(d.date || Date.now()))
+          .toISOString().slice(0, 10);
+        break;
+      }
+    } catch (e) { /* 换下一个源 */ }
+  }
+
+  if (btn) { btn.disabled = false; btn.textContent = '🔄 获取实时汇率'; }
+
+  if (rate === null) {
+    const cached = loadFxMeta();
+    if (status) status.textContent = cached ? `获取失败 · 沿用 ${cached.rate}（${cached.date}）` : '获取失败 · 沿用当前汇率';
+    if (notify) toast('实时汇率获取失败（可能离线），已沿用上次汇率', 'warn', 5000);
+    return null;
+  }
+
+  APP_CFG.exchangeRate = rate;
+  saveCfg();
+  saveFxMeta({ rate, date, manual: false });
+  renderPages();
+  if (status) status.textContent = fxStatusText();
+  const inp = $cpro('fxInput');
+  if (inp) inp.value = rate;
+  if (notify) toast(`汇率已更新：1 USD = ${rate} CNY（${date}）`, 'ok', 4000);
+  return rate;
+}
+
+/** 启动时按需刷新：开启自动刷新且当天尚未更新过才请求 */
+async function maybeRefreshFx() {
+  if (APP_CFG.fxAutoRefresh === false) return;
+  const meta = loadFxMeta();
+  const today = new Date().toISOString().slice(0, 10);
+  if (meta && !meta.manual && meta.date === today) {
+    APP_CFG.exchangeRate = meta.rate;
+    return;
+  }
+  await fetchLiveRate(false);
+}
+
+function renderConfigPanel() {
+  const wrap = $cpro('configWrap');
+  const c = APP_CFG, e = c.etsy, w = c.warehouse;
+  const months = listMonths(c.shipCountry);
+  const countryOpts = Object.keys(SHIPPING_ZONES).map(k =>
+    `<option value="${k}" ${k===c.shipCountry?'selected':''}>${SHIPPING_ZONES[k].nameCn} (${k})</option>`).join('');
+  const monthOpts = months.map(m => `<option value="${m}" ${m===c.shipMonth?'selected':''}>${m}</option>`).join('');
+  const bgOpts = [['bg-white','纯白'],['bg-gray','浅灰'],['bg-blue','莫兰迪灰蓝'],['bg-beige','暖米色'],['bg-gradient','高级渐变']]
+    .map(([v,t]) => `<option value="${v}" ${v===SETTINGS.bgStyle?'selected':''}>${t}</option>`).join('');
+
+  // 预估利润率
+  const demo = calcPricing({ rawPrice: 30, weightKg: 0.3, volumeCm3: 2000, dimsCm:[20,12,8], skuIndex: 1 }, c);
+
+  wrap.innerHTML = `
+  <div class="config-section">
+    <h4>🏷️ 品牌与版式</h4>
+    <div class="config-item"><label>公司名（水印）</label>
+      <input type="text" value="${esc(SETTINGS.compName)}" oninput="SETTINGS.compName=this.value;saveSettings()"></div>
+    <div class="config-item"><label>图片背景</label>
+      <select onchange="SETTINGS.bgStyle=this.value;saveSettings();renderPages()">${bgOpts}</select></div>
+    <div class="config-item"><label>图片缩放 <span class="val">${num(SETTINGS.imgZoom,1).toFixed(2)}×</span></label>
+      <input type="range" min="1" max="1.5" step="0.05" value="${num(SETTINGS.imgZoom,1)}"
+        oninput="SETTINGS.imgZoom=this.value;document.documentElement.style.setProperty('--img-zoom',this.value);this.previousElementSibling.querySelector('.val').textContent=parseFloat(this.value).toFixed(2)+'×'"
+        onchange="saveSettings()"></div>
+    <div class="config-item"><label>打印版式（行 × 列）</label>
+      <div class="layout-row">
+        <input type="number" min="1" max="6" value="${num(SETTINGS.printRows,4)}" onchange="SETTINGS.printRows=this.value;saveSettings();renderPages()">
+        <span>行 ×</span>
+        <input type="number" min="1" max="6" value="${num(SETTINGS.printCols,4)}" onchange="SETTINGS.printCols=this.value;saveSettings();renderPages()">
+        <span>列</span>
+      </div></div>
+  </div>
+
+  <div class="config-section">
+    <h4>💱 汇率与杂费</h4>
+    <div class="inline-2">
+      <div class="config-item"><label>汇率 (¥/$)</label>
+        <input type="number" id="fxInput" step="0.0001" value="${num(c.exchangeRate,6.69)}" onchange="setFxManual(this.value)"></div>
+      <div class="config-item"><label>杂费 (¥/件)</label>
+        <input type="number" step="0.5" min="0" value="${num(c.miscFeeRmb,0)}" onchange="APP_CFG.miscFeeRmb=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+    </div>
+    <div class="fx-row">
+      <button class="fx-btn" id="fxBtn" onclick="fetchLiveRate(true)">🔄 获取实时汇率</button>
+      <span class="fx-status" id="fxStatus">${esc(fxStatusText())}</span>
+    </div>
+    <div class="config-item" style="margin-top:8px;"><label>汇率自动刷新</label>
+      <select onchange="APP_CFG.fxAutoRefresh=(this.value==='1');saveCfg()">
+        <option value="1" ${c.fxAutoRefresh!==false?'selected':''}>每天自动刷新</option>
+        <option value="0" ${c.fxAutoRefresh===false?'selected':''}>仅手动</option></select></div>
+    <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">
+      实时汇率来自 open.er-api.com（每日更新），离线时自动沿用上次取到的值。
+    </div>
+  </div>
+
+  <div class="config-section">
+    <h4>✈️ 物流线路</h4>
+    <div class="inline-2">
+      <div class="config-item"><label>目的国</label>
+        <select onchange="APP_CFG.shipCountry=this.value;APP_CFG.shipMonth=listMonths(this.value).pop();saveCfg();renderConfigPanel();renderPages()">${countryOpts}</select></div>
+      <div class="config-item"><label>价格月份</label>
+        <select onchange="APP_CFG.shipMonth=this.value;saveCfg();renderPages()">${monthOpts}</select></div>
+    </div>
+    <div class="config-item"><label>运费计重（统一）</label>
+      <input type="text" value="100g（0.1 kg）— 全部商品统一" disabled style="opacity:.85;cursor:not-allowed"></div>
+    <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">
+      画册运费已统一按 <b>100g</b> 计算，不再使用单品填写重量。
+      ${SHIPPING_ZONES[c.shipCountry] ? `<br>${SHIPPING_ZONES[c.shipCountry].nameCn} · 时效 ${SHIPPING_ZONES[c.shipCountry].eta} 工作日` : ''}
+      ${SHIPPING_ZONES[c.shipCountry] && SHIPPING_ZONES[c.shipCountry].note ? `<br>⚠️ ${esc(SHIPPING_ZONES[c.shipCountry].note)}` : ''}
+    </div>
+  </div>
+
+  <div class="config-section">
+    <h4>🏬 仓储与订单处理（小秘云仓）</h4>
+    <div class="config-item"><label>启用仓储成本</label>
+      <select onchange="APP_CFG.warehouse.enabled=(this.value==='1');saveCfg();renderPages()">
+        <option value="1" ${w.enabled?'selected':''}>启用</option>
+        <option value="0" ${!w.enabled?'selected':''}>不启用</option></select></div>
+    <div class="inline-2">
+      <div class="config-item"><label>默认库位</label>
+        <select onchange="APP_CFG.warehouse.defaultBin=this.value;saveCfg();renderPages()">
+          ${BIN_TIERS.map(t=>`<option value="${t.name}" ${t.name===w.defaultBin?'selected':''}>${t.name} ¥${t.priceMonth}/月</option>`).join('')}
+        </select></div>
+      <div class="config-item"><label>每库位件数</label>
+        <input type="number" min="1" step="1" value="${num(w.itemsPerBin,1)}" onchange="APP_CFG.warehouse.itemsPerBin=parseInt(this.value)||1;saveCfg();renderPages()"></div>
+    </div>
+    <div class="inline-2">
+      <div class="config-item"><label>平均在仓天数</label>
+        <input type="number" min="0" value="${num(w.turnoverDays,45)}" onchange="APP_CFG.warehouse.turnoverDays=parseInt(this.value)||0;saveCfg();renderPages()"></div>
+      <div class="config-item"><label>订单处理费 (¥/票)</label>
+        <input type="number" step="0.5" min="0" value="${num(w.orderHandlingFeeRmb,0)}" onchange="APP_CFG.warehouse.orderHandlingFeeRmb=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+    </div>
+    <div class="inline-2">
+      <div class="config-item"><label>免租(前50 SKU)</label>
+        <input type="number" min="0" value="${num(w.freeDaysFirst50,60)}" onchange="APP_CFG.warehouse.freeDaysFirst50=parseInt(this.value)||0;saveCfg();renderPages()"></div>
+      <div class="config-item"><label>免租(第51起)</label>
+        <input type="number" min="0" value="${num(w.freeDaysAfter50,7)}" onchange="APP_CFG.warehouse.freeDaysAfter50=parseInt(this.value)||0;saveCfg();renderPages()"></div>
+    </div>
+  </div>
+
+  <div class="config-section">
+    <h4>🛒 Etsy 平台费率</h4>
+    <div class="inline-2">
+      <div class="config-item"><label>交易费 %</label>
+        <input type="number" step="0.1" value="${num(e.transactionPct,6.5)}" onchange="APP_CFG.etsy.transactionPct=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+      <div class="config-item"><label>支付处理费 %</label>
+        <input type="number" step="0.1" value="${num(e.paymentPct,3)}" onchange="APP_CFG.etsy.paymentPct=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+    </div>
+    <div class="inline-2">
+      <div class="config-item"><label>支付固定费 $</label>
+        <input type="number" step="0.05" value="${num(e.paymentFixedUsd,0.25)}" onchange="APP_CFG.etsy.paymentFixedUsd=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+      <div class="config-item"><label>上架费 $</label>
+        <input type="number" step="0.05" value="${num(e.listingFeeUsd,0.2)}" onchange="APP_CFG.etsy.listingFeeUsd=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+    </div>
+    <div class="config-item"><label>站内广告费 %</label>
+      <input type="number" step="0.5" min="0" value="${num(e.adsPct,0)}" onchange="APP_CFG.etsy.adsPct=parseFloat(this.value)||0;saveCfg();renderPages()"></div>
+  </div>
+
+  <div class="config-section">
+    <h4>💰 定价策略</h4>
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 10px;font-size:11.5px;line-height:1.6;color:#1e40af;margin-bottom:8px;">
+      <b>核心规则</b>：零售价 $ = 总成本 ¥ × 倍数<br>
+      倍数 1.0 表示「人民币数字直接当美金」（拿货 ¥100 → 零售 $100 级别）。
+    </div>
+    <div class="config-item">
+      <label>定价倍数（零售 $ = 成本 ¥ × 倍数）<span class="val">${num(c.retailMultiplier,1).toFixed(2)}×</span></label>
+      <input type="range" min="0.6" max="2" step="0.05" value="${num(c.retailMultiplier,1)}"
+        oninput="APP_CFG.retailMultiplier=parseFloat(this.value);this.previousElementSibling.querySelector('.val').textContent=parseFloat(this.value).toFixed(2)+'×';saveCfg();renderPages()">
+    </div>
+    <div class="config-item">
+      <label>代发折扣（代发价 ÷ 零售价）<span class="val">${Math.round(num(c.dropRate,0.60)*100)}%</span></label>
+      <input type="range" min="50" max="95" step="1" value="${Math.round(num(c.dropRate,0.60)*100)}"
+        oninput="APP_CFG.dropRate=parseFloat(this.value)/100;this.previousElementSibling.querySelector('.val').textContent=this.value+'%';saveCfg();renderPages()">
+    </div>
+    <div class="config-item">
+      <label>团队佣金（按实收代发价）<span class="val">${num(c.commissionPct,0)}%</span></label>
+      <input type="range" min="0" max="15" step="0.5" value="${num(c.commissionPct,0)}"
+        oninput="APP_CFG.commissionPct=parseFloat(this.value);this.previousElementSibling.querySelector('.val').textContent=this.value+'%';saveCfg();renderPages()">
+    </div>
+    <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">当前默认：代发 = 零售 × 60%，团队佣金 0%。</div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:11.5px;line-height:1.7;color:#475569;margin-top:6px;">
+      <b>样例试算</b>（拿货 ¥30 / 0.3kg）：<br>
+      总成本 ¥${demo.totalCostRmb} × ${num(c.retailMultiplier,1).toFixed(2)} → 零售 $${demo.retail} · 代发 $${demo.drop}<br>
+      <span style="color:${demo.myProfit>=0?'#059669':'#dc2626'};font-weight:700;">我的净利 $${demo.myProfit}（${demo.myMarginPct}%）</span>
+      · 店主毛利 $${demo.resellerProfit}（${demo.resellerMarginPct}%）
+    </div>
+  </div>`;
+}
+
+let SETTINGS = { compName:'JURESO', bgStyle:'bg-gray', imgZoom:1, printRows:4, printCols:4 };
+
+function saveSettings() {
+  try { localStorage.setItem('b2b_settings_v6', JSON.stringify(SETTINGS)); } catch (e) {}
+}
+function loadSettings() {
+  try {
+    const s = localStorage.getItem('b2b_settings_v6');
+    if (s) SETTINGS = Object.assign(SETTINGS, JSON.parse(s));
+  } catch (e) {}
+  // Auto-upgrade legacy 3-row print layout to 4 rows so A4 PDF fills denser.
+  if (Number(SETTINGS.printRows) === 3) {
+    SETTINGS.printRows = 4;
+    try { saveSettings(); } catch (e) {}
+  }
+  if (!SETTINGS.printRows) SETTINGS.printRows = 4;
+  if (!SETTINGS.printCols) SETTINGS.printCols = 4;
+  // Brand default: replace placeholder company name with JURESO once.
+  const legacyNames = ['YOUR COMPANY', 'Your Company', 'ChinaSupply Hub', 'ChinaSupply', ''];
+  if (legacyNames.includes(String(SETTINGS.compName || '').trim())) {
+    SETTINGS.compName = 'JURESO';
+    try { saveSettings(); } catch (e) {}
+  }
+  document.documentElement.style.setProperty('--img-zoom', num(SETTINGS.imgZoom,1));
+}
+
+/* ============================================================
+ *  PART 5 — 类目渲染与编辑
+ * ============================================================ */
+
+function toggleDrawer() {
+  $cpro('sidebar').classList.toggle('open');
+  $cpro('drawerMask').classList.toggle('show');
+}
+
+function toggleCatEdit() {
+  catEditMode = !catEditMode;
+  $cpro('catEditBtn').classList.toggle('active', catEditMode);
+  $cpro('catEditBtn').textContent = catEditMode ? '✔ 完成' : '✏️ 编辑';
+  if (!catEditMode) { clearDropIndicator(); dragState = null; }
+  renderCategories();
+}
+
+function addMainCategory() {
+  const n = prompt('新建一级类目名称：', '');
+  if (!n || !n.trim()) return;
+  if (categoryTree[n.trim()]) return toast('该类目已存在', 'warn');
+  pushUndo('新建类目');
+  categoryTree[n.trim()] = [];
+  saveTree(); openCategory = n.trim(); renderCategories();
+}
+function addSubCategory(m) {
+  const n = prompt(`在「${m}」下新建子类目：`, '');
+  if (!n || !n.trim()) return;
+  if ((categoryTree[m]||[]).includes(n.trim())) return toast('该子类已存在', 'warn');
+  pushUndo('新建子类目');
+  if (!categoryTree[m]) categoryTree[m] = [];
+  categoryTree[m].push(n.trim());
+  openCategory = m; saveTree(); renderCategories();
+}
+function renameMainCategory(o) {
+  const n = prompt('重命名：', o);
+  if (!n || !n.trim() || n.trim() === o) return;
+  if (categoryTree[n.trim()]) return toast('该名称已存在', 'warn');
+  pushUndo('重命名类目');
+  const t = {};
+  Object.keys(categoryTree).forEach(k => t[k === o ? n.trim() : k] = categoryTree[k]);
+  categoryTree = t;
+  parsedItems.forEach(i => { if (i.categoryL1 === o) i.categoryL1 = n.trim(); });
+  if (currentCategory === o) currentCategory = n.trim();
+  if (openCategory === o) openCategory = n.trim();
+  saveTree(); saveItems(true); renderCategories(); renderPages();
+}
+function renameSubCategory(m, o) {
+  const n = prompt('重命名：', o);
+  if (!n || !n.trim() || n.trim() === o) return;
+  if ((categoryTree[m]||[]).includes(n.trim())) return toast('该名称已存在', 'warn');
+  pushUndo('重命名子类目');
+  const a = categoryTree[m], i = a.indexOf(o);
+  if (i > -1) a[i] = n.trim();
+  parsedItems.forEach(it => { if (it.categoryL1 === m && it.categoryL2 === o) it.categoryL2 = n.trim(); });
+  if (currentCategory === m && currentSubCategory === o) currentSubCategory = n.trim();
+  saveTree(); saveItems(true); renderCategories(); renderPages();
+}
+function deleteMainCategory(m) {
+  if (!confirm(`删除「${m}」？该分类下商品将移至「未分类」。`)) return;
+  pushUndo('删除类目');
+  delete categoryTree[m];
+  parsedItems.forEach(i => { if (i.categoryL1 === m) { i.categoryL1 = '未分类'; i.categoryL2 = '未分类'; } });
+  ensureUncategorized();
+  if (currentCategory === m) { currentCategory = 'All'; currentSubCategory = 'All'; }
+  if (openCategory === m) openCategory = null;
+  saveTree(); saveItems(true); renderCategories(); renderPages();
+}
+function deleteSubCategory(m, s) {
+  if (!confirm(`删除「${s}」？商品将移至该一级类目下其他子类。`)) return;
+  pushUndo('删除子类目');
+  const a = categoryTree[m] || [], i = a.indexOf(s);
+  if (i > -1) a.splice(i, 1);
+  const f = a.length ? a[0] : null;
+  parsedItems.forEach(it => {
+    if (it.categoryL1 === m && it.categoryL2 === s) {
+      if (f) it.categoryL2 = f; else { it.categoryL1 = '未分类'; it.categoryL2 = '未分类'; }
+    }
+  });
+  ensureUncategorized();
+  if (currentCategory === m && currentSubCategory === s) currentSubCategory = 'All';
+  saveTree(); saveItems(true); renderCategories(); renderPages();
+}
+function resetCategoryTree() {
+  if (!confirm('恢复默认类目库？商品会按标题重新归类。')) return;
+  pushUndo('恢复默认类目');
+  categoryTree = cloneTree(DEFAULT_CATEGORY_TREE);
+  parsedItems.forEach(it => { const r = autoCategorize(it.title, ''); it.categoryL1 = r.l1; it.categoryL2 = r.l2; });
+  currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
+  saveTree(); saveItems(true); renderCategories(); renderPages();
+}
+
+function clearDropIndicator() {
+  if (dropIndicator.el) dropIndicator.el.classList.remove('drop-before','drop-after','drop-inside');
+  dropIndicator = { el:null, pos:null };
+}
+function setDropIndicator(el, pos) {
+  if (dropIndicator.el === el && dropIndicator.pos === pos) return;
+  clearDropIndicator(); if (!el) return;
+  dropIndicator = { el, pos };
+  el.classList.add(pos === 'before' ? 'drop-before' : pos === 'after' ? 'drop-after' : 'drop-inside');
+}
+function toggleCategory(m) {
+  if (isDraggingCategory) return;
+  if (openCategory === m) openCategory = null;
+  else { openCategory = m; currentCategory = m; currentSubCategory = 'All'; }
+  renderCategories(); renderPages();
+}
+function switchCategory(m, s) {
+  if (isDraggingCategory) return;
+  currentCategory = m; currentSubCategory = s; openCategory = m;
+  renderCategories(); renderPages();
+  $cpro('sidebar').classList.remove('open');
+  $cpro('drawerMask').classList.remove('show');
+}
+
+/* ---------- 拖拽 ---------- */
+(function initCategoryDrag() {
+  const el = $cpro('categoryList');
+  if (!el) return;
+  el.addEventListener('dragstart', e => {
+    if (!catEditMode) return;
+    const handle = e.target.closest ? e.target.closest('.drag-handle') : null;
+    if (!handle) return;
+    dragState = { type: handle.dataset.dragType, main: handle.dataset.main, sub: handle.dataset.sub || null };
+    isDraggingCategory = true;
+    try { e.dataTransfer.setData('text/plain','cat-move'); e.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+    const itemEl = handle.closest('.cat-item, .sub-cat-item');
+    if (itemEl) { itemEl.classList.add('dragging'); try { e.dataTransfer.setDragImage(itemEl,16,16); } catch (err) {} }
+  });
+  el.addEventListener('dragend', () => {
+    isDraggingCategory = false; dragState = null; clearDropIndicator();
+    document.querySelectorAll('#categoryList .dragging').forEach(x => x.classList.remove('dragging'));
+  });
+  el.addEventListener('dragover', e => {
+    if (!catEditMode || !dragState) return;
+    e.preventDefault();
+    const tSub = e.target.closest ? e.target.closest('.sub-cat-item[data-main]') : null;
+    const tMain = e.target.closest ? e.target.closest('.cat-item[data-main]') : null;
+    if (dragState.type === 'main') {
+      if (!tMain) return clearDropIndicator();
+      if (!tMain.dataset.main || tMain.dataset.main === dragState.main) return clearDropIndicator();
+      const r = tMain.getBoundingClientRect();
+      setDropIndicator(tMain, e.clientY < r.top + r.height/2 ? 'before' : 'after');
+      e.dataTransfer.dropEffect = 'move'; return;
+    }
+    if (dragState.type === 'sub') {
+      if (tSub) {
+        if (tSub.dataset.main === dragState.main && tSub.dataset.sub === dragState.sub) return clearDropIndicator();
+        const r = tSub.getBoundingClientRect();
+        setDropIndicator(tSub, e.clientY < r.top + r.height/2 ? 'before' : 'after');
+        e.dataTransfer.dropEffect = 'move'; return;
+      }
+      if (tMain) { setDropIndicator(tMain,'inside'); e.dataTransfer.dropEffect = 'move'; return; }
+      clearDropIndicator();
+    }
+  });
+  el.addEventListener('dragleave', e => {
+    if (!dragState) return;
+    if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) clearDropIndicator();
+  });
+  el.addEventListener('drop', e => {
+    if (!catEditMode || !dragState) return;
+    e.preventDefault();
+    const ind = dropIndicator; clearDropIndicator();
+    if (!ind.el) return;
+    pushUndo('调整类目顺序');
+    if (dragState.type === 'main') {
+      if (!ind.el.classList.contains('cat-item')) return;
+      const to = ind.el.dataset.main;
+      if (!to || to === dragState.main) return;
+      moveMainCategory(dragState.main, to, ind.pos);
+    } else if (dragState.type === 'sub') {
+      if (ind.el.classList.contains('sub-cat-item')) moveSubCategory(dragState.main, dragState.sub, ind.el.dataset.main, ind.el.dataset.sub, ind.pos);
+      else if (ind.el.classList.contains('cat-item')) moveSubCategory(dragState.main, dragState.sub, ind.el.dataset.main, null, 'inside');
+    }
+    dragState = null; isDraggingCategory = false;
+  });
+})();
+
+function moveMainCategory(from, to, position) {
+  if (from === to) return;
+  const keys = Object.keys(categoryTree);
+  const fi = keys.indexOf(from); if (fi === -1) return;
+  keys.splice(fi, 1);
+  let ti = keys.indexOf(to); if (ti === -1) return;
+  if (position === 'after') ti += 1;
+  keys.splice(ti, 0, from);
+  const nt = {}; keys.forEach(k => nt[k] = categoryTree[k]);
+  categoryTree = nt; saveTree(); renderCategories();
+}
+function moveSubCategory(fromMain, fromSub, targetMain, targetSub, position) {
+  if (!categoryTree[fromMain] || !categoryTree[fromMain].includes(fromSub)) return;
+  if (fromMain === targetMain) {
+    if (!targetSub || fromSub === targetSub) return;
+    const arr = categoryTree[fromMain], fi = arr.indexOf(fromSub); if (fi === -1) return;
+    arr.splice(fi,1);
+    let ti = arr.indexOf(targetSub);
+    if (ti === -1) arr.push(fromSub);
+    else { if (position === 'after') ti += 1; arr.splice(ti,0,fromSub); }
+    openCategory = fromMain; saveTree(); renderCategories(); return;
+  }
+  if (!categoryTree[targetMain]) return;
+  if ((categoryTree[targetMain]||[]).includes(fromSub)) {
+    if (!confirm('目标类目下已存在同名子类，是否合并？')) return;
+    parsedItems.forEach(it => { if (it.categoryL1 === fromMain && it.categoryL2 === fromSub) it.categoryL1 = targetMain; });
+    const src = categoryTree[fromMain], fi = src.indexOf(fromSub);
+    if (fi > -1) src.splice(fi,1);
+    if (currentCategory === fromMain && currentSubCategory === fromSub) currentCategory = targetMain;
+    openCategory = targetMain; saveTree(); saveItems(true); renderCategories(); renderPages(); return;
+  }
+  const src = categoryTree[fromMain], fi = src.indexOf(fromSub); if (fi === -1) return;
+  src.splice(fi,1);
+  const dest = categoryTree[targetMain] = categoryTree[targetMain] || [];
+  if (targetSub && dest.includes(targetSub)) {
+    let ti = dest.indexOf(targetSub);
+    if (position === 'after') ti += 1;
+    dest.splice(ti,0,fromSub);
+  } else dest.push(fromSub);
+  parsedItems.forEach(it => { if (it.categoryL1 === fromMain && it.categoryL2 === fromSub) it.categoryL1 = targetMain; });
+  if (currentCategory === fromMain && currentSubCategory === fromSub) currentCategory = targetMain;
+  openCategory = targetMain; saveTree(); saveItems(true); renderCategories(); renderPages();
+}
+
+function renderCategories() {
+  const list = $cpro('categoryList');
+  const counts = {};
+  parsedItems.forEach(i => { const k = i.categoryL1 + '|' + i.categoryL2; counts[k] = (counts[k]||0) + 1; });
+  let html = '';
+  if (catEditMode) {
+    html += `<div class="cat-edit-bar">
+      <button onclick="addMainCategory()">➕ 新建一级类目</button>
+      <button onclick="resetCategoryTree()">↺ 恢复默认</button>
+      <div class="cat-edit-hint">💡 拖拽 ⠿ 手柄调整顺序，子类可拖到其他一级类目下。</div>
+    </div>`;
+  }
+  html += `<div class="cat-item ${currentCategory==='All'?'active':''}" style="font-weight:bold;" onclick="switchCategory('All','All')">
+    <div class="cat-left"><span class="cat-name">全部商品</span></div>
+    <span class="cat-count">${parsedItems.length}</span></div>`;
+
+  Object.keys(categoryTree).forEach(m => {
+    const subs = categoryTree[m] || [], isOpen = openCategory === m, act = currentCategory === m;
+    let cnt = 0; subs.forEach(s => cnt += counts[m+'|'+s] || 0);
+    const ops = catEditMode ? `<span class="cat-ops">
+      <button onclick="event.stopPropagation();addSubCategory(${A(m)})" title="添加子类">＋</button>
+      <button onclick="event.stopPropagation();renameMainCategory(${A(m)})" title="重命名">✎</button>
+      <button class="del" onclick="event.stopPropagation();deleteMainCategory(${A(m)})" title="删除">×</button></span>` : '';
+    html += `<div class="cat-group">
+      <div class="cat-item ${act?'active':''} ${isOpen?'open':''}" data-main="${esc(m)}" onclick="toggleCategory(${A(m)})">
+        <div class="cat-left">
+          ${catEditMode?`<span class="drag-handle" draggable="true" data-drag-type="main" data-main="${esc(m)}" onclick="event.stopPropagation()">⠿</span>`:''}
+          <span class="arrow">▶</span><span class="cat-name">${esc(m)}</span>
+        </div>
+        <div class="cat-right"><span class="cat-count">${cnt}</span>${ops}</div>
+      </div>
+      <div class="sub-cats ${isOpen?'open':''}">`;
+    if (!subs.length && catEditMode) html += `<div class="sub-cat-item empty" onclick="event.stopPropagation();addSubCategory(${A(m)})">＋ 添加子类目</div>`;
+    subs.forEach(s => {
+      const sAct = currentCategory === m && currentSubCategory === s;
+      const sCnt = counts[m+'|'+s] || 0;
+      const sOps = catEditMode ? `<span class="cat-ops">
+        <button onclick="event.stopPropagation();renameSubCategory(${A(m)},${A(s)})">✎</button>
+        <button class="del" onclick="event.stopPropagation();deleteSubCategory(${A(m)},${A(s)})">×</button></span>` : '';
+      html += `<div class="sub-cat-item ${sAct?'active':''}" data-main="${esc(m)}" data-sub="${esc(s)}" onclick="switchCategory(${A(m)},${A(s)})">
+        <span class="sub-left">
+          ${catEditMode?`<span class="drag-handle" draggable="true" data-drag-type="sub" data-main="${esc(m)}" data-sub="${esc(s)}" onclick="event.stopPropagation()">⠿</span>`:''}
+          <span class="sub-name">${esc(s)}</span>
+        </span>
+        <span class="sub-right"><span class="cat-count">${sCnt}</span>${sOps}</span>
+      </div>`;
+    });
+    html += `</div></div>`;
+  });
+  list.innerHTML = html;
+  $cpro('totalCount').textContent = parsedItems.length + ' 款';
+}
+
+/* ============================================================
+ *  PART 6 — 解析（统一列识别 + 价格安全解析）
+ * ============================================================ */
+
+/** 从各种脏格式里安全提取价格：支持 1,299 / ¥12.5 / $12.50-18.00 / 12.5元 */
+function parsePrice(raw) {
+  if (raw == null || raw === '') return 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw).trim();
+  // 去掉货币符号与千分位
+  s = s.replace(/[¥$￥,，\s]/g, '');
+  // 取第一个数字（含小数）
+  const m = s.match(/\d+(?:\.\d+)?/);
+  return m ? parseFloat(m[0]) : 0;
+}
+
+/** 从字符串里提取图片 URL */
+function extractImg(raw) {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const m = s.match(/https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|gif|avif|bmp)(?:\?[^\s"'<>]*)?/i);
+  if (m) return m[0];
+  const m2 = s.match(/https?:\/\/[^\s"'<>]+/i);
+  if (m2) return m2[0];
+  return '';
+}
+
+/** 统一表头识别，返回列索引映射 */
+function detectColumns(headers) {
+  const find = (...res) => {
+    for (const re of res) {
+      const i = headers.findIndex(h => re.test(String(h || '')));
+      if (i !== -1) return i;
+    }
+    return -1;
+  };
+  return {
+    titleIdx: find(/商品标题|产品标题|标题|品名|名称|Title|Product\s*Name/i, /Name/i),
+    priceIdx: find(/代发价|拿货价|成本价|进价|价格|售价|单价|Price|Cost/i),
+    imgIdx: find(/图片地址|图片链接|主图|图片|Image|Pic|Photo/i),
+    catIdx: find(/一级类目|二级类目|类目|分类|Category/i),
+    link1688Idx: find(/宝贝链接|1688链接|采购链接|货源链接|商品链接|详情链接|Product\s*URL|URL|链接/i),
+    weightIdx: find(/重量|毛重|净重|Weight/i),
+    volumeIdx: find(/体积|容量|Volume/i),
+    sizeIdx: find(/尺寸|规格|Size|Dimension/i),
+    craftIdx: find(/工艺|制作工艺|Craft|Technique|Process/i),
+  };
+}
+
+/** 从尺寸字符串解析 cm 三边：支持 30x20x10 / 30*20*10cm / 300*200*100mm */
+function parseDims(raw) {
+  if (!raw) return null;
+  const s = String(raw);
+  const m = s.match(/(\d+(?:\.\d+)?)\s*[*x×X]\s*(\d+(?:\.\d+)?)\s*[*x×X]\s*(\d+(?:\.\d+)?)\s*(mm|cm|m)?/i);
+  if (!m) return null;
+  let d = [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])];
+  const unit = (m[4] || 'cm').toLowerCase();
+  if (unit === 'mm') d = d.map(x => x / 10);
+  if (unit === 'm') d = d.map(x => x * 100);
+  return d;
+}
+
+/** 重量统一转 kg：支持 300g / 0.3kg / 300克 */
+function parseWeight(raw) {
+  if (raw == null || raw === '') return 0;
+  if (typeof raw === 'number') return raw > 50 ? raw / 1000 : raw; // 数字>50 认为是克
+  const s = String(raw).trim().toLowerCase();
+  const m = s.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return 0;
+  const v = parseFloat(m[1]);
+  if (/g(?!\w)|克/.test(s) && !/kg|千克/.test(s)) return v / 1000;
+  return v > 50 ? v / 1000 : v;
+}
+
+/** 行 → item */
+function buildItem(row, cols, fallbackCat, meta) {
+  const title = String(row[cols.titleIdx] ?? '').trim();
+  if (!title) return null;
+
+  const price = parsePrice(row[cols.priceIdx]);
+
+  let src = '';
+  if (cols.imgIdx !== -1) src = extractImg(row[cols.imgIdx]);
+
+  let link1688 = cols.link1688Idx !== -1 ? String(row[cols.link1688Idx] ?? '').trim() : '';
+  if (link1688.startsWith('//')) link1688 = 'https:' + link1688;
+
+  const catRaw = cols.catIdx !== -1 ? row[cols.catIdx] : fallbackCat;
+  const { l1, l2 } = autoCategorize(title, String(catRaw || ''));
+
+  // 重量 / 尺寸
+  let weightKg = 0, dimsCm = null, volumeCm3 = 0;
+  if (cols.weightIdx !== -1) weightKg = parseWeight(row[cols.weightIdx]);
+  if (cols.sizeIdx !== -1) dimsCm = parseDims(row[cols.sizeIdx]);
+  if (cols.volumeIdx !== -1) volumeCm3 = num(row[cols.volumeIdx], 0);
+  if (!volumeCm3 && dimsCm) volumeCm3 = dimsCm[0] * dimsCm[1] * dimsCm[2];
+  // 无尺寸但有重量 → 粗估体积（按常见密度 ~0.3 g/cm³ 的泡货估算）
+  if (!volumeCm3 && weightKg > 0) volumeCm3 = Math.max(50, weightKg * 1000 / 0.3);
+
+  const craftRaw = cols.craftIdx !== -1 ? String(row[cols.craftIdx] ?? '').trim() : '';
+  return {
+    title,
+    categoryL1: l1, categoryL2: l2,
+    rawPrice: price,
+    src: safeSrc(src),
+    link1688,
+    weightKg, dimsCm, volumeCm3,
+    customPrices: {},
+    desc: '',
+    craft: normalizeCraftName(craftRaw),
+    _seq: meta.seq
+  };
+}
+
+/** 去重：用 标题+价格+图片 组合指纹，无图商品不会被误删 */
+function fingerprint(it) {
+  const img = safeSrc(it.src);
+  // 有图：图 + 标题
+  if (img && !/^data:image\/svg/i.test(img)) return 'I|' + img.slice(0, 120) + '|' + String(it.title).slice(0, 40);
+  // 无图：标题 + 价格 + 链接
+  return 'N|' + String(it.title).slice(0, 60) + '|' + num(it.rawPrice) + '|' + String(it.link1688 || '').slice(0, 60);
+}
+
+function dedupeAndAppend(newItems) {
+  const seen = new Set(parsedItems.map(fingerprint));
+  let added = 0, skipped = 0;
+  newItems.forEach(it => {
+    const fp = fingerprint(it);
+    if (seen.has(fp)) { skipped++; return; }
+    seen.add(fp);
+    parsedItems.push(it); added++;
+  });
+  return { added, skipped };
+}
+
+/* ---------- 粘贴解析 ---------- */
+
+/* ---------- Excel 解析（含图片锚点匹配） ---------- */
+async function parseExcelFile(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+
+  // 1) 收集 media
+  let imgs = [];
+  try {
+    const zip = await JSZip.loadAsync(buf);
+    const tasks = [];
+    zip.forEach((p, entry) => {
+      if (p.startsWith('xl/media/') && !entry.dir && /\.(png|jpe?g|webp|gif|bmp)$/i.test(p)) {
+        tasks.push(entry.async('base64').then(b64 => ({
+          path: p,
+          name: p.split('/').pop(),
+          ext: p.split('.').pop().toLowerCase(),
+          data: `data:image/${p.split('.').pop().toLowerCase() === 'jpg' ? 'jpeg' : p.split('.').pop().toLowerCase()};base64,${b64}`
+        })));
+      }
+    });
+    imgs = await Promise.all(tasks);
+  } catch (e) { console.warn('读取内嵌图片失败', e); }
+
+  // 2) 解析 drawing 锚点，建立 「sheet → 行号 → 图片」 映射
+  const anchorMap = {}; // { sheetIndex: { rowIndex: imgData } }
+  try {
+    const zip = await JSZip.loadAsync(buf);
+    // 找 workbook.xml 里的 sheet → rId → sheetN.xml 映射
+    const wbXml = await zip.file('xl/workbook.xml')?.async('string') || '';
+    const relXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string') || '';
+
+    const rels = {};
+    (relXml.match(/<Relationship[^>]*>/g) || []).forEach(r => {
+      const id = (r.match(/Id="([^"]+)"/) || [])[1];
+      const tgt = (r.match(/Target="([^"]+)"/) || [])[1];
+      if (id && tgt) rels[id] = tgt.replace(/^\/?(xl\/)?/, '');
+    });
+
+    const sheetEntries = [];
+    (wbXml.match(/<sheet[^>]*>/g) || []).forEach((s, idx) => {
+      const rid = (s.match(/r:id="([^"]+)"/) || [])[1];
+      if (rid && rels[rid]) sheetEntries.push({ idx, path: 'xl/' + rels[rid] });
+    });
+
+    // 图片顺序与 media 文件顺序对应（rId 指向 drawing，drawing 里 embed rId 指向 media）
+    // 简化策略：按 drawing 文件顺序 + 每个 anchor 的行号，依次消费 imgs
+    let imgCursor = 0;
+    for (const se of sheetEntries) {
+      const sheetPath = se.path.replace('xl/', '');
+      const sheetXml = await zip.file('xl/' + sheetPath)?.async('string') || '';
+      const drawRid = (sheetXml.match(/<drawing[^>]*r:id="([^"]+)"/) || [])[1];
+      if (!drawRid) continue;
+      const sheetRelsPath = 'xl/worksheets/_rels/' + sheetPath.split('/').pop() + '.rels';
+      const sheetRels = await zip.file(sheetRelsPath)?.async('string') || '';
+      const drawTarget = (sheetRels.match(new RegExp(`Id="${drawRid}"[^>]*Target="([^"]+)"`)) || [])[1]
+        || (sheetRels.match(new RegExp(`Target="([^"]+)"[^>]*Id="${drawRid}"`)) || [])[1];
+      if (!drawTarget) continue;
+      const drawPath = 'xl/' + drawTarget.replace(/^\/?(xl\/)?/, '').replace(/^\.\.\//, '');
+      const drawXml = await zip.file(drawPath)?.async('string') || '';
+
+      // 每个 anchor 提取 from/row
+      const anchors = drawXml.match(/<(?:twoCellAnchor|oneCellAnchor|absoluteAnchor)[\s\S]*?<\/(?:twoCellAnchor|oneCellAnchor|absoluteAnchor)>/g) || [];
+      anchorMap[se.idx] = anchorMap[se.idx] || {};
+      anchors.forEach(a => {
+        const rowM = a.match(/<xdr:from>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/);
+        if (!rowM) { imgCursor++; return; }
+        const rowIdx = parseInt(rowM[1], 10);
+        if (imgs[imgCursor]) {
+          anchorMap[se.idx][rowIdx] = imgs[imgCursor].data;
+          imgCursor++;
+        }
+      });
+    }
+  } catch (e) { console.warn('解析图片锚点失败，回退到顺序匹配', e); }
+
+  // 3) 逐 sheet 解析行
+  const items = [];
+  let seq = 0;
+  wb.SheetNames.forEach((sn, sheetIdx) => {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
+    if (rows.length < 2) return;
+    const headers = rows[0].map(x => String(x).trim());
+    const cols = detectColumns(headers);
+    if (cols.titleIdx === -1) return;
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || !r.length) continue;
+      const it = buildItem(r, cols, '', { seq: ++seq });
+      if (!it) continue;
+      // 图片：优先用锚点匹配到的（行号 i 对应 Excel 第 i+1 行，0-based 就是 i）
+      const anchored = anchorMap[sheetIdx] && anchorMap[sheetIdx][i];
+      if (anchored) it.src = anchored;
+      items.push(it);
+    }
+  });
+
+  // 4) 回退：仍有大量无图时，按顺序补（只在锚点完全没解析到时）
+  const hasAnchor = Object.keys(anchorMap).some(k => Object.keys(anchorMap[k]).length);
+  if (!hasAnchor && imgs.length) {
+    let k = 0;
+    items.forEach(it => { if (!it.src && k < imgs.length) it.src = imgs[k++].data; });
+  }
+
+  return items;
+}
+
+/* ---------- 批量导入 Excel ---------- */
+
+/* ---------- JSON 存档导入（合并类目，不覆盖） ---------- */
+
+
+
+/* ============================================================
+ *  PART 7 — 渲染卡片
+ * ============================================================ */
+
+function fmt(n) { return (Math.round((num(n) + Number.EPSILON) * 100) / 100).toFixed(2); }
+
+function renderItemCardHtml(item, idx, bg) {
+  // Customer-facing cards/PDF must NOT show internal margin ("我的净利").
+  const p = calcPricing(item, APP_CFG);
+  const imgHtml = (!item.src)
+    ? `<div class="no-img">暂无图片</div>`
+    : `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
+  const craft = craftOfItem(item);
+  return `
+        <div class="card" onclick="openModal(${idx})">
+          <div class="delete-btn" onclick="deleteItem(event, ${idx})">×</div>
+          <div class="img-box ${bg}">${imgHtml}</div>
+          <h3>${esc(item.title) || '&nbsp;'}</h3>
+          <div class="card-craft">${esc(craft)}${item.shop_name_en ? ` · ${esc(item.shop_name_en)}` : ''}${item.logo_flag === 'logo' || item.logo_flag === 'suspect' ? ` · <span class="logo-flag">${item.logo_flag === 'logo' ? '含水印/Logo' : '可疑水印'}</span>` : ''}</div>
+          <div class="price-list">
+            <div class="price-line dropship"><span class="price-label">Dropship</span><strong>$${fmt(p.drop)}</strong></div>
+            <div class="price-line etsy"><span class="price-label">Etsy Retail</span><strong>$${fmt(p.retail)}</strong></div>
+            <div class="price-line msrp"><span class="price-label">MSRP</span><strong>$${fmt(p.msrp)}</strong></div>
+          </div>
+        </div>`;
+}
+
+function renderPages() {
+  const bg = SETTINGS.bgStyle || 'bg-gray';
+  const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
+
+  let printRows = parseInt(SETTINGS.printRows, 10) || 4;
+  let printCols = parseInt(SETTINGS.printCols, 10) || 4;
+  printRows = Math.min(Math.max(printRows, 1), 6);
+  printCols = Math.min(Math.max(printCols, 1), 6);
+
+  const previewEl = $cpro('preview');
+  if (!previewEl) return;
+  previewEl.style.setProperty('--cols', printCols);
+
+  const PER_PAGE = printRows * printCols;
+
+  // Shop-plan preview: cover + paginated cards per shop.
+  if (catalogViewMode === 'shops') {
+    if (!shopPlan.shops.length) rebuildShopPlan();
+    const shops = currentShopId === 'all'
+      ? shopPlan.shops
+      : [getShopById(currentShopId)].filter(Boolean);
+    let html = '';
+    if (!shops.length) {
+      html = `<div class="page"><div style="text-align:center;padding:50px;color:#888;">还没有店铺规划，请点「店铺规划」</div></div>`;
+    } else {
+      shops.forEach((shop) => {
+        let pairs = shop.itemIndexes
+          ? shop.itemIndexes.map((idx) => ({ item: parsedItems[idx], idx })).filter((x) => x.item)
+          : itemsForShop(shop).map((item) => ({ item, idx: parsedItems.indexOf(item) }));
+        if (search) {
+          pairs = pairs.filter(({ item }) => {
+            const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.shop_name_en, item.shop_name]
+              .join(' ').toLowerCase();
+            return hay.includes(search);
+          });
+        }
+        html += `<div class="page shop-cover-page">
+          <div class="shop-cover-screen">
+            <p class="shop-cover-brand">${esc(SETTINGS.compName || 'JURESO')} · Etsy Shop Plan</p>
+            <h2 class="shop-cover-title">${esc(shop.nameEn)}</h2>
+            <p class="shop-cover-sub">${esc(shop.nameZh)} · ${pairs.length} listings · craft ${esc(shop.craft)}</p>
+            <div class="shop-cover-thumbs">${pairs.slice(0, 8).map(({ item }) => (
+              item.src
+                ? `<div class="shop-cover-thumb"><img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer"></div>`
+                : `<div class="shop-cover-thumb empty"></div>`
+            )).join('')}</div>
+          </div>
+        </div>`;
+        for (let i = 0; i < pairs.length; i += PER_PAGE) {
+          const chunk = pairs.slice(i, i + PER_PAGE);
+          html += `<div class="page"><div class="shop-page-head"><strong>${esc(shop.nameEn)}</strong><span>${i + 1}-${Math.min(i + PER_PAGE, pairs.length)} / ${pairs.length}</span></div><div class="catalog-grid">`;
+          chunk.forEach(({ item, idx }) => { html += renderItemCardHtml(item, idx, bg); });
+          html += `</div></div>`;
+        }
+      });
+    }
+    previewEl.innerHTML = html;
+    return;
+  }
+
+  const filtered = [];
+  parsedItems.forEach((item, idx) => {
+    if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
+    if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
+    if (search) {
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft].join(' ').toLowerCase();
+      if (!hay.includes(search)) return;
+    }
+    filtered.push({ item, idx });
+  });
+
+  let html = '';
+
+  if (filtered.length === 0) {
+    if (search) html = `<div class="page"><div style="text-align:center;padding:50px;color:#888;">没有找到包含 "${esc(search)}" 的产品</div></div>`;
+    else html = `<div class="page"></div>`;
+  } else {
+    for (let i = 0; i < filtered.length; i += PER_PAGE) {
+      const chunk = filtered.slice(i, i + PER_PAGE);
+      html += `<div class="page"><div class="catalog-grid">`;
+      chunk.forEach(({ item, idx }) => { html += renderItemCardHtml(item, idx, bg); });
+      html += `</div></div>`;
+    }
+  }
+
+  previewEl.innerHTML = html;
+}
+
+/* ============================================================
+ *  PART 8 — 详情弹窗
+ * ============================================================ */
+
+function openModal(idx) {
+  currentModalIndex = idx;
+  const item = parsedItems[idx];
+  if (!item) return;
+
+  const imgHtml = (!item.src)
+    ? `<div class="no-img" style="font-size:18px;padding:40px;">暂无图片</div>`
+    : `<img src="${esc(item.src)}" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
+  const imgBox = $cpro('modalImgBox');
+  imgBox.innerHTML = imgHtml;
+  imgBox.className = 'modal-img-box ' + (SETTINGS.bgStyle || 'bg-gray');
+
+  $cpro('modalTitle').textContent = item.title;
+  $cpro('modalDesc').textContent = item.desc || '';
+
+  const l1 = $cpro('editCatL1');
+  l1.innerHTML = '';
+  Object.keys(categoryTree).forEach(k => {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = k;
+    if (k === item.categoryL1) o.selected = true;
+    l1.appendChild(o);
+  });
+  updateSubCatOptions();
+  if (item.categoryL2) {
+    const l2 = $cpro('editCatL2');
+    if (Array.from(l2.options).some(o => o.value === item.categoryL2)) l2.value = item.categoryL2;
+  }
+
+  $cpro('modal1688Link').value = item.link1688 || '';
+  update1688Btn(item.link1688);
+  const cpv = item.customPrices || {};
+  $cpro('modalDropPrice').value = num(cpv.dropship, 0) > 0 ? cpv.dropship : '';
+  $cpro('modalRetailPrice').value = num(cpv.etsy, 0) > 0 ? cpv.etsy : '';
+
+  $cpro('modalWeight').value = item.weightKg ? item.weightKg : '';
+  const d = Array.isArray(item.dimsCm) ? item.dimsCm : [];
+  $cpro('modalLen').value = d[0] || '';
+  $cpro('modalWid').value = d[1] || '';
+  $cpro('modalHgt').value = d[2] || '';
+
+  renderModalPrice(item);
+  $cpro('detailModal').classList.add('show');
+}
+
+function renderModalPrice(item) {
+  const p = calcPricing(item, APP_CFG);
+  const box = $cpro('modalPriceBox');
+
+  const shipSub = p.shippingTier
+    ? `${p.shippingZoneName} ${p.shippingMonth} · 统一100g · ¥${p.shippingTier.ratePerKg}/kg×${p.weightKg}kg + ¥${p.shippingTier.handling}`
+    : `${p.shippingZoneName} · 统一100g`;
+
+  const attrHint = $cpro('attrHint');
+  if (attrHint) {
+    const parts = [`重量 ${p.weightKg}kg`];
+    if (p.storageBin) parts.push(`库位 ${p.storageBin.name}`);
+    if (p.shippingTier) parts.push(`物流档 ≤${p.shippingTier.max}kg`);
+    if (p.storageNotes.length) parts.push(p.storageNotes.join('；'));
+    attrHint.textContent = parts.join(' · ');
+  }
+
+  const hasCustom = Object.keys(item.customPrices || {}).length > 0;
+
+  box.innerHTML = `
+    <div class="price-group-title">成本明细</div>
+    <div class="modal-price-row"><span class="k">拿货价</span><span class="v">¥${fmt(p.rawPrice)}</span></div>
+    <div class="modal-price-row"><span class="k">物流费<span class="sub">${esc(shipSub)}</span></span><span class="v">¥${fmt(p.shippingFee)}</span></div>
+    <div class="modal-price-row"><span class="k">仓储费<span class="sub">${esc(p.storageNotes.join('；') || '按库位日价分摊')}</span></span><span class="v">¥${fmt(p.storageFee)}</span></div>
+    <div class="modal-price-row"><span class="k">订单处理费<span class="sub">每票拣货打包</span></span><span class="v">¥${fmt(p.orderHandlingFee)}</span></div>
+    <div class="modal-price-row"><span class="k">杂费<span class="sub">包材等</span></span><span class="v">¥${fmt(p.misc)}</span></div>
+    <div class="modal-price-row" style="border-bottom:none;border-top:2px solid #e5e7eb;margin-top:2px;">
+      <span class="k" style="font-weight:700;color:#111;">总成本</span>
+      <span class="v" style="color:#111;">¥${fmt(p.totalCostRmb)} <span style="font-size:11px;color:#888;font-weight:500;">= $${fmt(p.totalCostUsd)}</span></span>
+    </div>
+    <div class="price-group-title">售价</div>
+    <div class="modal-price-row"><span class="k">定价倍数<span class="sub">零售 $ = 总成本 ¥ × ${num(p.retailMultiplier,1).toFixed(2)}</span></span><span class="v">×${num(p.retailMultiplier,1).toFixed(2)}</span></div>
+    <div class="modal-price-row etsy"><span class="k">Etsy 零售价<span class="sub">¥${fmt(p.totalCostRmb)} × ${num(p.retailMultiplier,1).toFixed(2)} → 直接作为美金</span></span><span class="v">$${fmt(p.retail)}</span></div>
+    <div class="modal-price-row dropship"><span class="k">Dropship（实收代发价）<span class="sub">零售 × ${Math.round(num(p.dropRate,0.60)*100)}%</span></span><span class="v">$${fmt(p.drop)}</span></div>
+    <div class="modal-price-row msrp"><span class="k">MSRP 划线价</span><span class="v">$${fmt(p.msrp)}</span></div>
+    <div class="price-group-title">佣金与平台费</div>
+    <div class="modal-price-row"><span class="k">团队佣金（${p.commissionPct}%，店主承担）</span><span class="v">$${fmt(p.commission)}</span></div>
+    <div class="modal-price-row"><span class="k">Etsy 平台费（店主支出）</span><span class="v">$${fmt(p.etsyFeeTotal)}</span></div>
+    ${hasCustom ? `<div class="modal-price-row"><span class="k" style="color:#d97706;font-weight:700;">✏️ 已手工改价</span><span class="v" style="color:#d97706;">以手填价为准</span></div>` : ''}
+    <div class="price-group-title">内部利润（仅自己可见，不会进 PDF / 店铺画册）</div>
+    <div class="profit-box">
+      <div class="profit-card ${p.isLoss ? 'loss' : 'mine'}">
+        <div class="t">💰 我的净利</div>
+        <div class="n">$${fmt(p.myProfit)}</div>
+        <div class="s">约 ¥${fmt(p.myProfitRmb)} · ${p.myMarginPct}% of 代发</div>
+      </div>
+      <div class="profit-card reseller">
+        <div class="t">🛍️ 店主毛利</div>
+        <div class="n">$${fmt(p.resellerProfit)}</div>
+        <div class="s">约 ¥${fmt(p.resellerProfitRmb)} · ${p.resellerMarginPct}% of 零售</div>
+      </div>
+    </div>
+    ${p.isLoss ? `<div style="margin-top:10px;padding:9px 11px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:12px;color:#991b1b;font-weight:600;">⚠️ 此商品在当前参数下亏损，建议调高售价或换更轻的货源</div>` : ''}
+  `;
+}
+
+function updateSubCatOptions() {
+  const l1 = $cpro('editCatL1').value;
+  const l2 = $cpro('editCatL2');
+  l2.innerHTML = '';
+  (categoryTree[l1] || []).forEach(s => {
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s;
+    l2.appendChild(o);
+  });
+}
+
+function saveCategoryChange() {
+  if (currentModalIndex === -1) return;
+  const n1 = $cpro('editCatL1').value;
+  const n2 = $cpro('editCatL2').value;
+  if (!n1 || !n2) return toast('请选择完整类目', 'warn');
+  pushUndo('修改分类');
+  parsedItems[currentModalIndex].categoryL1 = n1;
+  parsedItems[currentModalIndex].categoryL2 = n2;
+  saveItems(true); renderCategories(); renderPages();
+  toast('分类已更新', 'ok');
+}
+
+function saveItemAttr() {
+  if (currentModalIndex === -1) return;
+  const it = parsedItems[currentModalIndex];
+  const w = parseFloat($cpro('modalWeight').value);
+  const L = parseFloat($cpro('modalLen').value);
+  const W = parseFloat($cpro('modalWid').value);
+  const H = parseFloat($cpro('modalHgt').value);
+
+  it.weightKg = Number.isFinite(w) && w > 0 ? w : 0;
+  if (Number.isFinite(L) && Number.isFinite(W) && Number.isFinite(H) && L > 0 && W > 0 && H > 0) {
+    it.dimsCm = [L, W, H];
+    it.volumeCm3 = L * W * H;
+  } else {
+    it.dimsCm = null;
+    it.volumeCm3 = it.weightKg > 0 ? Math.max(50, it.weightKg * 1000 / 0.3) : 0;
+  }
+
+  saveItems(true);
+  renderModalPrice(it);
+  renderPages();
+}
+
+function closeModal(e) {
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  $cpro('detailModal').classList.remove('show');
+  currentModalIndex = -1;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+function save1688Link() {
+  if (currentModalIndex === -1) return;
+  const v = $cpro('modal1688Link').value.trim();
+  parsedItems[currentModalIndex].link1688 = v;
+  saveItems(true);
+  update1688Btn(v);
+}
+function update1688Btn(url) {
+  const b = $cpro('modal1688Btn');
+  if (url && (/^https?:\/\//i.test(url) || url.includes('1688.com'))) {
+    b.style.display = 'flex';
+    b.href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+    b.target = '_blank';
+    b.rel = 'noopener noreferrer';
+  } else b.style.display = 'none';
+}
+
+function saveModalDesc() {
+  if (currentModalIndex === -1) return;
+  parsedItems[currentModalIndex].desc = $cpro('modalDesc').textContent;
+  saveItems(true);
+}
+
+/** 手工改价：留空即恢复公式价 */
+function saveCustomPrice() {
+  if (currentModalIndex === -1) return;
+  const it = parsedItems[currentModalIndex];
+  const dv = parseFloat($cpro('modalDropPrice').value);
+  const rv = parseFloat($cpro('modalRetailPrice').value);
+  it.customPrices = it.customPrices || {};
+  if (Number.isFinite(dv) && dv > 0) it.customPrices.dropship = dv; else delete it.customPrices.dropship;
+  if (Number.isFinite(rv) && rv > 0) it.customPrices.etsy = rv; else delete it.customPrices.etsy;
+  saveItems(true);
+  renderModalPrice(it);
+  renderPages();
+  toast(Object.keys(it.customPrices).length ? '已应用手工价' : '已恢复公式价', 'ok');
+}
+
+function copyInquiry() {
+  if (currentModalIndex === -1) return;
+  const it = parsedItems[currentModalIndex];
+  const p = calcPricing(it, APP_CFG);
+  const lines = [
+    `Product: ${it.title}`,
+    `Dropship Price: $${fmt(p.drop)}`,
+    `Etsy Retail: $${fmt(p.retail)}`,
+    `MSRP: $${fmt(p.msrp)}`,
+    it.link1688 ? `1688: ${it.link1688}` : '',
+    it.src && !it.src.startsWith('data:') ? `Image: ${it.src}` : ''
+  ].filter(Boolean);
+  const text = lines.join('\n');
+  const done = () => toast('报价已复制到剪贴板', 'ok');
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else fallbackCopy(text, done);
+}
+function fallbackCopy(text, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;left:-9999px;';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); cb(); } catch (e) { toast('复制失败，请手动选择', 'err'); }
+  ta.remove();
+}
+
+function searchEtsy() {
+  if (currentModalIndex === -1) return;
+  const title = parsedItems[currentModalIndex].title;
+  if (!title) return toast('商品名称为空', 'warn');
+  const clean = title.replace(/[^a-zA-Z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const kw = clean.length ? clean.slice(0, 15).join(' ') : title;
+  window.open(`https://www.etsy.com/search?q=${encodeURIComponent(kw)}`, '_blank', 'noopener');
+}
+
+function deleteItem(e, idx) {
+  if (e) { e.stopPropagation(); e.preventDefault(); }
+  const it = parsedItems[idx];
+  if (!it) return;
+  if (!confirm(`删除「${it.title.slice(0, 30)}」？`)) return;
+  pushUndo('删除商品');
+  parsedItems.splice(idx, 1);
+  saveItems(true); renderCategories(); renderPages();
+  toast('已删除，可按 Ctrl+Z 撤销', 'ok');
+}
+
+/* ============================================================
+ *  PART 9 — 翻译
+ * ============================================================ */
+
+async function fetchTranslation(text) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=en&dt=t&q=${encodeURIComponent(text)}`,
+      { signal: ctrl.signal }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const d = await res.json();
+      if (d && d[0] && d[0].length) {
+        const t = d[0].map(x => x[0]).join('');
+        return t ? t.charAt(0).toUpperCase() + t.slice(1) : text;
+      }
+    }
+  } catch (e) { clearTimeout(timer); }
+
+  try {
+    const res2 = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=zh-CN|en`);
+    const d2 = await res2.json();
+    if (d2 && d2.responseData && d2.responseData.translatedText) {
+      const r = d2.responseData.translatedText;
+      return r.charAt(0).toUpperCase() + r.slice(1);
+    }
+  } catch (e) {}
+
+  return null;
+}
+
+async function autoTranslateItems(items) {
+  const need = (items || []).filter(i => /[\u4e00-\u9fa5]/.test(i.title));
+  if (!need.length) return;
+
+  const loader = $cpro('loadingOverlay');
+  const loadingText = $cpro('loadingText');
+  const subText = $cpro('loadingSubText');
+  loader.classList.add('show');
+
+  const total = need.length;
+  let done = 0, ok = 0, fail = 0, cursor = 0;
+  const CONCURRENCY = 4;
+
+  const worker = async () => {
+    while (cursor < total) {
+      const i = cursor++;
+      const item = need[i];
+      const t = await fetchTranslation(item.title);
+      if (t && t !== item.title) { item.title = t; ok++; }
+      else fail++;
+      done++;
+      loadingText.textContent = `正在翻译标题 (${done}/${total})`;
+      subText.textContent = `成功 ${ok} · 失败 ${fail}`;
+      await new Promise(r => setTimeout(r, 60));
+    }
+  };
+
+  const workers = [];
+  for (let w = 0; w < Math.min(CONCURRENCY, total); w++) workers.push(worker());
+  await Promise.all(workers);
+
+  loader.classList.remove('show');
+  saveItems(true);
+  renderPages();
+
+  if (fail > 0) toast(`翻译完成：成功 ${ok} 条，失败 ${fail} 条（标题保持原文）`, fail > ok ? 'warn' : 'ok', 5000);
+  else toast(`翻译完成：${ok} 条`, 'ok');
+}
+
+function manualTranslate() {
+  if (!parsedItems.length) return toast('请先导入商品', 'warn');
+  const todo = parsedItems.filter(i => /[\u4e00-\u9fa5]/.test(i.title));
+  if (!todo.length) return toast('所有标题已是英文', 'ok');
+  if (!confirm(`将翻译 ${todo.length} 条中文标题为英文，继续？`)) return;
+  pushUndo('翻译标题');
+  autoTranslateItems(todo);
+}
+
+/* ============================================================
+ *  PART 10 — 导出 / 重置 / 初始化
+ * ============================================================ */
+
+function exportJSON() {
+  if (!parsedItems.length) return toast('没有数据可导出', 'warn');
+  const payload = {
+    version: 6,
+    exportedAt: new Date().toISOString(),
+    config: APP_CFG,
+    settings: SETTINGS,
+    categoryTree,
+    items: parsedItems
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Catalog_Archive_${new Date().toISOString().slice(0,10)}_${Date.now()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast('存档已导出', 'ok');
+}
+
+/** Shared catalog sheet builder: paginated A4 pages for HTML export + print/PDF. */
+function getPrintLayout() {
+  let printRows = parseInt(SETTINGS.printRows, 10) || 4;
+  let printCols = parseInt(SETTINGS.printCols, 10) || 4;
+  printRows = Math.min(Math.max(printRows, 1), 6);
+  printCols = Math.min(Math.max(printCols, 1), 6);
+  return { printRows, printCols, perPage: printRows * printCols };
+}
+
+/** Density tokens so N rows fit on one A4 without clipping. */
+function getPrintDensity(printRows) {
+  const rows = Math.min(Math.max(printRows || 4, 1), 6);
+  if (rows >= 5) {
+    return {
+      sheetPad: '4mm 5mm 4mm',
+      headMargin: '0 0 2.5mm',
+      headPad: '0 0 1.5mm',
+      headSize: '10px',
+      headStrong: '11px',
+      gap: '1.6mm',
+      cardPad: '2px',
+      imgH: '20mm',
+      titleH: '18px',
+      titleSize: '8px',
+      pricePad: '2px',
+      priceSize: '7.5px',
+      priceStrong: '8.5px',
+      gridH: 'calc(297mm - 8mm - 5mm)',
+    };
+  }
+  // Default / 4 rows: compact header + cards so 4×N fills one page
+  return {
+    sheetPad: '5mm 6mm 5mm',
+    headMargin: '0 0 3mm',
+    headPad: '0 0 1.5mm',
+    headSize: '10px',
+    headStrong: '12px',
+    gap: '2mm',
+    cardPad: '3px',
+    imgH: '26mm',
+    titleH: '20px',
+    titleSize: '8.5px',
+    pricePad: '2.5px 3px',
+    priceSize: '7.5px',
+    priceStrong: '9px',
+    gridH: 'calc(297mm - 10mm - 6mm)',
+  };
+}
+
+function buildCatalogCardHtml(it, opts) {
+  opts = opts || {};
+  const bg = opts.bg || SETTINGS.bgStyle || 'bg-gray';
+  const p = calcPricing(it, APP_CFG);
+  const imgHtml = it.src
+    ? `<img src="${esc(it.src)}" loading="lazy" referrerpolicy="no-referrer">`
+    : `<div class="no-img">暂无图片</div>`;
+  return `<div class="card">
+      <div class="img-box ${bg}">${imgHtml}</div>
+      <h3>${esc(it.title)}</h3>
+      <div class="price-list">
+        <div class="price-line dropship"><span class="price-label">Dropship</span><strong>$${fmt(p.drop)}</strong></div>
+        <div class="price-line etsy"><span class="price-label">Etsy Retail</span><strong>$${fmt(p.retail)}</strong></div>
+        <div class="price-line msrp"><span class="price-label">MSRP</span><strong>$${fmt(p.msrp)}</strong></div>
+      </div>
+    </div>`;
+}
+
+function buildPaginatedCatalogHtml(items, opts) {
+  opts = opts || {};
+  const { printRows, printCols, perPage } = getPrintLayout();
+  const d = getPrintDensity(printRows);
+  const bg = SETTINGS.bgStyle || 'bg-gray';
+  const zoom = num(SETTINGS.imgZoom, 1);
+  const title = esc(SETTINGS.compName || 'Catalog');
+  const pages = [];
+  for (let i = 0; i < items.length; i += perPage) {
+    const chunk = items.slice(i, i + perPage);
+    const cards = chunk.map((it) => buildCatalogCardHtml(it, { bg })).join('');
+    const pageNo = Math.floor(i / perPage) + 1;
+    const pageTotal = Math.ceil(items.length / perPage) || 1;
+    pages.push(`<section class="sheet">
+      <header class="sheet-head"><strong>${title}</strong><span>${pageNo} / ${pageTotal}</span></header>
+      <div class="catalog-grid">${cards}</div>
+    </section>`);
+  }
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${title} — Product Catalog</title>
+<style>
+  :root { --img-zoom: ${zoom}; --cols: ${printCols}; --rows: ${printRows}; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #222;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 210mm; min-height: 297mm; padding: ${d.sheetPad}; page-break-after: always; break-after: page;
+    display: flex; flex-direction: column; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center;
+    margin: ${d.headMargin}; padding: ${d.headPad}; border-bottom: 1px solid #e5e7eb;
+    font-size: ${d.headSize}; color: #64748b; flex: 0 0 auto; line-height: 1.1; }
+  .sheet-head strong { font-size: ${d.headStrong}; color: #111; font-weight: 700; }
+  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr));
+    grid-template-rows: repeat(${printRows}, minmax(0, 1fr)); gap: ${d.gap};
+    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
+  .card { border: 1px solid #ddd; border-radius: 3px; padding: ${d.cardPad}; background: #fff;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    break-inside: avoid; page-break-inside: avoid; }
+  .img-box { height: ${d.imgH}; flex: 0 0 ${d.imgH}; display: flex; align-items: center; justify-content: center;
+    padding: 1px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; }
+  .img-box.bg-white { background: #fff; }
+  .img-box.bg-gray { background: #f5f5f5; }
+  .img-box.bg-blue { background: #e3ecf5; }
+  .img-box.bg-beige { background: #fdfbf7; }
+  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
+  .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
+  .card h3 { margin: 0 0 2px; font-size: ${d.titleSize}; line-height: 1.2; height: ${d.titleH}; overflow: hidden; font-weight: 600; flex: 0 0 auto; }
+  .price-list { display: flex; flex-direction: column; gap: 0; background: #f9f9f9; padding: ${d.pricePad}; border-radius: 3px; margin-top: auto; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.25; }
+  .price-label { color: #666; }
+  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
+  .price-line.dropship strong { color: #d93025; }
+  .price-line.etsy strong { color: #1976d2; }
+  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }
+  @page { size: A4 portrait; margin: 0; }
+  @media print {
+    html, body { width: 210mm; height: auto; background: #fff; }
+    .sheet { width: 210mm; height: 297mm; min-height: 297mm; max-height: 297mm; padding: ${d.sheetPad}; margin: 0;
+      overflow: hidden; page-break-inside: avoid; }
+    .catalog-grid { height: ${d.gridH}; }
+  }
+  @media screen {
+    body { background: #e8eaed; padding: 16px; }
+    .sheet { max-width: 210mm; margin: 0 auto 16px; background: #fff;
+      box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+  }
+</style>
+</head>
+<body>
+${pages.join('\n') || '<section class="sheet"><p>暂无产品</p></section>'}
+${opts.autoPrint ? `<script>
+  window.addEventListener('load', function () {
+    setTimeout(function () { window.focus(); window.print(); }, 250);
+  });
+<\/script>` : ''}
+</body>
+</html>`;
+}
+
+/** 导出画册：分页静态 HTML，可离线打开并打印为多页 PDF */
+function saveAsHTML() {
+  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+
+  const html = buildPaginatedCatalogHtml(parsedItems, { autoPrint: false });
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Catalog_${new Date().toISOString().slice(0,10)}.html`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  const pages = Math.ceil(parsedItems.length / getPrintLayout().perPage) || 1;
+  toast(`画册已导出（${parsedItems.length} 款 / ${pages} 页，可离线打开并打印 PDF）`, 'ok', 4000);
+}
+
+/** 打印/PDF：打开独立分页文档，避免 Hub 布局把内容裁成 1 页 */
+function printCatalog() {
+  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+
+  // In shop view, print the Etsy shop album (covers + grids).
+  if (catalogViewMode === 'shops') {
+    return exportShopCatalog();
+  }
+
+  const filtered = [];
+  const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
+  parsedItems.forEach((item) => {
+    if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
+    if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
+    if (search) {
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft].join(' ').toLowerCase();
+      if (!hay.includes(search)) return;
+    }
+    filtered.push(item);
+  });
+  if (!filtered.length) return toast('当前筛选下没有可打印的产品', 'warn');
+
+  const html = buildPaginatedCatalogHtml(filtered, { autoPrint: false });
+  const pages = Math.ceil(filtered.length / getPrintLayout().perPage) || 1;
+
+  // Prefer same-tab iframe print (works when popups are blocked / Simple Browser).
+  try {
+    const old = document.getElementById('catalog-print-frame');
+    if (old) old.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'catalog-print-frame';
+    iframe.setAttribute('title', 'Catalog Pro Print');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentDocument || iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    const runPrint = () => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+        toast(`打印预览（${filtered.length} 款 / ${pages} 页）`, 'ok', 3000);
+      } catch (err) {
+        console.error(err);
+        // Fallback: download printable HTML
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Catalog_Print_${new Date().toISOString().slice(0, 10)}.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        toast('已下载可打印画册，请打开后用浏览器打印/PDF', 'warn', 5000);
+      } finally {
+        setTimeout(() => { try { iframe.remove(); } catch (e) {} }, 1500);
+      }
+    };
+    setTimeout(runPrint, 350);
+    return;
+  } catch (err) {
+    console.error(err);
+  }
+
+  // Last resort: blob download
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Catalog_Print_${new Date().toISOString().slice(0, 10)}.html`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast(`已下载可打印画册（${filtered.length} 款 / ${pages} 页）`, 'ok', 4000);
+}
+
+function hardReset() {
+  if (!confirm('清除所有商品数据？（类目库与参数设置会保留）')) return;
+  pushUndo('清空数据');
+  parsedItems = [];
+  localStorage.removeItem(LS_ITEMS);
+  shopPlan = { version: 1, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
+  try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
+  currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
+  currentShopId = 'all';
+  catalogViewMode = 'category';
+  setCatalogViewMode('category');
+  $cpro('preview').style.display = 'none';
+  $cpro('pasteZone').style.display = 'block';
+  toast('已清空，可按 Ctrl+Z 撤销', 'ok');
+}
+
+/* ---------- 启动 ---------- */
+function boot() {
+  loadSettings();
+  loadState();
+  loadShopPlan();
+  renderConfigPanel();
+
+  if (parsedItems.length) {
+    $cpro('pasteZone').style.display = 'none';
+    $cpro('preview').style.display = 'block';
+    renderCategories();
+    renderPages();
+  } else {
+    renderCategories();
+  }
+
+
+  if (typeof XLSX === 'undefined' || typeof JSZip === 'undefined') {
+    toast('Excel 解析库加载失败（可能离线）。粘贴导入仍可用', 'warn', 6000);
+  }
+
+  // 实时汇率：按需刷新（离线静默沿用上次）
+  maybeRefreshFx();
+}
+
+
+function bindDomInputs() {
+$cpro('pasteArea').addEventListener('paste', function (e) {
+  const text = e.clipboardData.getData('text/plain');
+  if (!text) return;
+  if (!text.includes('\t')) return toast('请粘贴从 Excel 复制的表格数据（含制表符）', 'warn');
+
+  const lines = text.split(/\r?\n/).map(l => l.replace(/\s+$/, '')).filter(l => l.trim());
+  if (lines.length < 2) return toast('数据行太少，至少需要表头 + 1 行', 'warn');
+
+  const headers = lines[0].split('\t').map(h => h.trim());
+  const cols = detectColumns(headers);
+
+  if (cols.titleIdx === -1) {
+    return toast('未找到「商品标题」列，请检查表头。可识别的关键词：商品标题/名称/Title', 'err', 5000);
+  }
+  if (cols.priceIdx === -1) {
+    toast('未找到价格列，价格将按 0 处理（可后续在弹窗补填）', 'warn', 4000);
+  }
+
+  pushUndo('粘贴导入');
+  const items = [];
+  let seq = parsedItems.length;
+  for (let i = 1; i < lines.length; i++) {
+    const cells = lines[i].split('\t');
+    const it = buildItem(cells, cols, '', { seq: ++seq });
+    if (it) items.push(it);
+  }
+  if (!items.length) return toast('未解析出任何商品', 'err');
+
+  const { added, skipped } = dedupeAndAppend(items);
+  $cpro('pasteZone').style.display = 'none';
+  $cpro('preview').style.display = 'block';
+  $cpro('pasteArea').value = '';
+  saveItems(true);
+  renderCategories(); renderPages();
+  toast(`导入 ${added} 件${skipped ? `，跳过重复 ${skipped} 件` : ''}`, 'ok');
+  autoTranslateItems(items.filter(i => parsedItems.includes(i)));
+});
+$cpro('excelInput').addEventListener('change', async function (e) {
+  const files = Array.from(e.target.files);
+  if (!files.length) return;
+
+  const loader = $cpro('loadingOverlay');
+  const loadingText = $cpro('loadingText');
+  const subText = $cpro('loadingSubText');
+  loader.classList.add('show');
+
+  let all = [], failed = [];
+  for (let i = 0; i < files.length; i++) {
+    loadingText.textContent = `正在解析 (${i+1}/${files.length})`;
+    subText.textContent = files[i].name;
+    await new Promise(r => setTimeout(r, 30));
+    try {
+      const items = await parseExcelFile(files[i]);
+      all = all.concat(items);
+    } catch (err) {
+      console.error(err); failed.push(files[i].name);
+    }
+  }
+  e.target.value = '';
+  loader.classList.remove('show');
+
+  if (!all.length) return toast('未解析出商品，请检查表头是否包含「商品标题」', 'err', 5000);
+
+  pushUndo('导入 Excel');
+  const { added, skipped } = dedupeAndAppend(all);
+  $cpro('pasteZone').style.display = 'none';
+  $cpro('preview').style.display = 'block';
+  saveItems(true);
+  renderCategories(); renderPages();
+
+  let msg = `导入 ${added} 件`;
+  if (skipped) msg += `，跳过重复 ${skipped} 件`;
+  if (failed.length) msg += `；${failed.length} 个文件解析失败`;
+  toast(msg, failed.length ? 'warn' : 'ok', 4000);
+
+  autoTranslateItems(all.filter(i => parsedItems.includes(i)));
+});
+$cpro('jsonInput').addEventListener('change', async function (e) {
+  const files = Array.from(e.target.files);
+  if (!files.length) return;
+
+  const loader = $cpro('loadingOverlay');
+  const loadingText = $cpro('loadingText');
+  loader.classList.add('show');
+
+  let all = [], mergedCats = 0;
+  for (let i = 0; i < files.length; i++) {
+    loadingText.textContent = `正在读取存档 (${i+1}/${files.length})`;
+    await new Promise(r => setTimeout(r, 30));
+    try {
+      const text = await files[i].text();
+      const d = JSON.parse(text);
+      const items = Array.isArray(d) ? d : (d.items || []);
+      all = all.concat(items);
+      // 类目树：合并（并集），不覆盖现有
+      const tree = d.categoryTree;
+      if (tree && typeof tree === 'object') {
+        Object.keys(tree).forEach(l1 => {
+          if (!categoryTree[l1]) { categoryTree[l1] = Array.isArray(tree[l1]) ? [...tree[l1]] : []; mergedCats++; }
+          else {
+            (Array.isArray(tree[l1]) ? tree[l1] : []).forEach(l2 => {
+              if (!categoryTree[l1].includes(l2)) { categoryTree[l1].push(l2); mergedCats++; }
+            });
+          }
+        });
+      }
+    } catch (err) { console.error('读取存档失败', files[i].name, err); }
+  }
+  e.target.value = '';
+  loader.classList.remove('show');
+
+  if (!all.length) return toast('未从存档中读取到商品', 'err');
+
+  pushUndo('导入存档');
+  const { added, skipped } = dedupeAndAppend(all);
+  normalizeItemCategories();
+  saveTree(); saveItems(true);
+
+  $cpro('pasteZone').style.display = 'none';
+  $cpro('preview').style.display = 'block';
+  renderCategories(); renderPages();
+
+  let msg = `读取 ${added} 件`;
+  if (skipped) msg += `，跳过重复 ${skipped} 件`;
+  if (mergedCats) msg += `，合并 ${mergedCats} 个新类目`;
+  toast(msg, 'ok', 4000);
+});
+
+}
+
+
+  function mount(host) {
+    if (!host) return;
+    host.innerHTML = "<div id=\"catalog-pro-root\" class=\"catalog-pro-root\">" + TEMPLATE + "</div>";
+    root = host.querySelector("#catalog-pro-root");
+
+    if (!booted) {
+      boot();
+      booted = true;
+    } else {
+      renderConfigPanel();
+      if (parsedItems.length) {
+        const paste = $cpro("pasteZone");
+        const preview = $cpro("preview");
+        if (paste) paste.style.display = "none";
+        if (preview) preview.style.display = "block";
+        renderCategories();
+        renderPages();
+      } else {
+        renderCategories();
+      }
+    }
+
+    // Re-bind inputs every mount because DOM nodes are new.
+    bindDomInputs();
+    inputsBound = true;
+
+    if (!outsideClickBound) {
+      document.addEventListener("click", (e) => {
+        const d = $cpro("settingsDetails");
+        if (d && d.open && !d.contains(e.target)) d.open = false;
+      });
+      outsideClickBound = true;
+    }
+  }
+
+  /**
+   * Import Hub 产品总库 (supply) rows into Catalog Pro without wiping existing items.
+   * Dedupes by hub_product_id, 1688 link, then title/price/image fingerprint.
+   */
+  function importFromHubSupply(rows, opts) {
+    opts = opts || {};
+    if (!Array.isArray(rows) || !rows.length) return { added: 0, skipped: 0, total: parsedItems.length };
+
+    // Ensure persistence layer is loaded even if Catalog Pro UI is not open.
+    if (!booted) {
+      try { loadState(); } catch (e) { /* ignore */ }
+      ensureUncategorized();
+    } else {
+      try { loadState(); } catch (e) { /* ignore */ }
+    }
+
+    pushUndo("从产品总库同步");
+    let seq = parsedItems.reduce((m, it) => Math.max(m, num(it._seq, 0)), 0);
+    const existingHub = new Set(parsedItems.map((i) => String(i.hub_product_id || "")).filter(Boolean));
+    const existingLinks = new Set(
+      parsedItems.map((i) => String(i.link1688 || "").trim().toLowerCase()).filter(Boolean),
+    );
+
+    const candidates = [];
+    let preSkip = 0;
+    rows.forEach((p) => {
+      const title = String(p.title || "").trim();
+      if (!title) {
+        preSkip += 1;
+        return;
+      }
+      const hubId = String(p.product_id || p.id || "").trim();
+      let link = String(p.link1688 || p.product_url || "").trim();
+      if (link.startsWith("//")) link = "https:" + link;
+      if (hubId && existingHub.has(hubId)) {
+        preSkip += 1;
+        return;
+      }
+      if (link && existingLinks.has(link.toLowerCase())) {
+        preSkip += 1;
+        return;
+      }
+
+      const catRaw =
+        String(p.source_category || "").trim()
+        || [p.l1, p.l2, p.l3].filter(Boolean).join("/")
+        || "";
+      const { l1, l2 } = autoCategorize(title, catRaw);
+      const price = num(p.dropship_price, 0) || num(p.price, 0);
+      let weightKg = 0;
+      if (p.weight) weightKg = parseWeight(p.weight);
+      const volumeCm3 = weightKg > 0 ? Math.max(50, (weightKg * 1000) / 0.3) : 0;
+
+      const it = {
+        title,
+        categoryL1: l1,
+        categoryL2: l2,
+        rawPrice: price,
+        src: safeSrc(p.image || ""),
+        link1688: link,
+        weightKg,
+        dimsCm: null,
+        volumeCm3,
+        customPrices: {},
+        desc: String(p.tags || "").trim(),
+        craft: normalizeCraftName(p.craft || p.工艺 || ""),
+        _seq: ++seq,
+        hub_product_id: hubId,
+      };
+      candidates.push(it);
+      if (hubId) existingHub.add(hubId);
+      if (link) existingLinks.add(link.toLowerCase());
+    });
+
+    const { added, skipped } = dedupeAndAppend(candidates);
+    saveItems(true);
+    saveTree();
+
+    if (booted && root) {
+      const paste = $cpro("pasteZone");
+      const preview = $cpro("preview");
+      if (paste) paste.style.display = "none";
+      if (preview) preview.style.display = "block";
+      try {
+        renderCategories();
+        renderPages();
+      } catch (e) { /* UI may be mid-remount */ }
+      if (!opts.silent) {
+        toast(`产品总库同步：新增 ${added}，跳过 ${skipped + preSkip}`, added ? "ok" : "warn", 4000);
+      }
+    }
+
+    return { added, skipped: skipped + preSkip, total: parsedItems.length };
+  }
+
+  Object.assign(window, {
+    A,
+    addMainCategory,
+    addSubCategory,
+    autoCategorize,
+    autoTranslateItems,
+    bindDomInputs,
+    boot,
+    buildItem,
+    calcOrderHandlingFee,
+    calcPricing,
+    calcShippingFee,
+    calcStorageFee,
+    clearDropIndicator,
+    cloneTree,
+    closeModal,
+    copyInquiry,
+    dedupeAndAppend,
+    deepMerge,
+    deleteItem,
+    deleteMainCategory,
+    deleteSubCategory,
+    detectColumns,
+    ensureUncategorized,
+    esc,
+    exportJSON,
+    extractImg,
+    fallbackCopy,
+    fetchLiveRate,
+    fetchTranslation,
+    fingerprint,
+    fmt,
+    fxStatusText,
+    getTiers,
+    hardReset,
+    listMonths,
+    loadFxMeta,
+    loadSettings,
+    loadState,
+    manualTranslate,
+    maybeRefreshFx,
+    moveMainCategory,
+    moveSubCategory,
+    normalizeItemCategories,
+    num,
+    openModal,
+    parseDims,
+    parseExcelFile,
+    parsePrice,
+    parseWeight,
+    printCatalog,
+    buildPaginatedCatalogHtml,
+    buildCatalogCardHtml,
+    buildShopCatalogHtml,
+    buildShopCoverHtml,
+    exportShopCatalog,
+    planEtsyShops,
+    setCatalogViewMode,
+    switchShop,
+    rebuildShopPlan,
+    groupItemsIntoShopsByCraft,
+    normalizeCraftName,
+    scanLogoWatermarks,
+    deleteLogoFlaggedItems,
+    cropLogoFlaggedCorners,
+    clearLogoFlags,
+    closeLogoScanPanel,
+    analyzeImageLogoWatermark,
+    getPrintLayout,
+    pushUndo,
+    renameMainCategory,
+    renameSubCategory,
+    renderCategories,
+    renderConfigPanel,
+    renderModalPrice,
+    renderPages,
+    resetCategoryTree,
+    safeSrc,
+    save1688Link,
+    saveAsHTML,
+    saveCategoryChange,
+    saveCfg,
+    saveCustomPrice,
+    saveFxMeta,
+    saveItemAttr,
+    saveItems,
+    saveModalDesc,
+    saveSettings,
+    saveTree,
+    searchEtsy,
+    setDropIndicator,
+    setFxManual,
+    switchCategory,
+    toast,
+    toggleCatEdit,
+    toggleCategory,
+    toggleDrawer,
+    undo,
+    update1688Btn,
+    updateSubCatOptions
+  });
+
+  window.CatalogPro = {
+    mount,
+    importFromHubSupply,
+    click(id) {
+      const el = $cpro(id);
+      if (el) el.click();
+    },
+  };
+})();
