@@ -1732,7 +1732,7 @@ function buildShopCatalogHtml(shopsOrId, opts) {
   const { printRows, printCols, perPage } = getPrintLayout();
   const d = getPrintDensity(printRows);
   const bg = SETTINGS.bgStyle || 'bg-gray';
-  const zoom = num(SETTINGS.imgZoom, 1);
+  const zoom = printImgZoom();
   const brand = esc(SETTINGS.compName || 'JURESO');
   const sections = [];
 
@@ -3301,7 +3301,7 @@ function renderConfigPanel() {
   </div>`;
 }
 
-let SETTINGS = { compName:'JURESO', bgStyle:'bg-gray', imgZoom:1, printRows:4, printCols:4 };
+let SETTINGS = { compName:'JURESO', bgStyle:'bg-gray', imgZoom:1.28, printRows:4, printCols:4 };
 
 function saveSettings() {
   try { localStorage.setItem('b2b_settings_v6', JSON.stringify(SETTINGS)); } catch (e) {}
@@ -4778,11 +4778,11 @@ function getPrintDensity(printRows) {
       gap: '1.2mm',
       cardPad: '1.5px',
       imgH: '0', // image flex-grows; token kept for compat
-      titleH: '15px',
-      titleSize: '7.5px',
-      pricePad: '1.5px 2px',
-      priceSize: '7px',
-      priceStrong: '8px',
+      titleH: '10px',
+      titleSize: '7px',
+      pricePad: '1px 2px',
+      priceSize: '6.5px',
+      priceStrong: '7.5px',
       gridH: 'calc(297mm - 6mm - 4mm)',
     };
   }
@@ -4794,18 +4794,18 @@ function getPrintDensity(printRows) {
     headSize: '9.5px',
     headStrong: '11px',
     gap: '1.4mm',
-    cardPad: '2px',
+    cardPad: '1.5px',
     imgH: '0',
-    titleH: '16px',
-    titleSize: '8px',
-    pricePad: '2px',
-    priceSize: '7px',
-    priceStrong: '8.5px',
+    titleH: '11px',
+    titleSize: '7.5px',
+    pricePad: '1.5px 2px',
+    priceSize: '6.5px',
+    priceStrong: '8px',
     gridH: 'calc(297mm - 7mm - 5mm)',
   };
 }
 
-/** Shared print CSS for catalog cards — image grows, no empty band above prices. */
+/** Shared print CSS for catalog cards — large photo, compact title/price. */
 function printCatalogCardCss(d) {
   return `
   .catalog-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
@@ -4821,18 +4821,29 @@ function printCatalogCardCss(d) {
   .img-box.bg-blue { background: #e3ecf5; }
   .img-box.bg-beige { background: #fdfbf7; }
   .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
-  .card img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  /* Fill the photo well and honor --img-zoom (default bumped for print). */
+  .card img {
+    width: 100%; height: 100%; object-fit: cover; object-position: center;
+    transform: scale(var(--img-zoom)); transform-origin: center center;
+    display: block;
+  }
   .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
-  .card h3 { margin: 0; font-size: ${d.titleSize}; line-height: 1.15; max-height: ${d.titleH}; height: auto;
-    overflow: hidden; font-weight: 600; flex: 0 0 auto; }
+  .card h3 { margin: 0; font-size: ${d.titleSize}; line-height: 1.1; max-height: ${d.titleH}; height: auto;
+    overflow: hidden; font-weight: 600; flex: 0 0 auto;
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
   .price-list { display: flex; flex-direction: column; gap: 0; background: #f3f4f6; padding: ${d.pricePad};
     border-radius: 2px; margin: 0; flex: 0 0 auto; }
-  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.2; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.15; }
   .price-label { color: #666; }
   .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
   .price-line.dropship strong { color: #d93025; }
   .price-line.etsy strong { color: #1976d2; }
   .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }`;
+}
+
+/** Print zoom: at least 1.28× so product photos read large on A4. */
+function printImgZoom() {
+  return Math.max(1.28, num(SETTINGS.imgZoom, 1.28));
 }
 
 function buildCatalogCardHtml(it, opts) {
@@ -4858,7 +4869,7 @@ function buildPaginatedCatalogHtml(items, opts) {
   const { printRows, printCols, perPage } = getPrintLayout();
   const d = getPrintDensity(printRows);
   const bg = SETTINGS.bgStyle || 'bg-gray';
-  const zoom = num(SETTINGS.imgZoom, 1);
+  const zoom = printImgZoom();
   const title = esc(SETTINGS.compName || 'Catalog');
   const pages = [];
   for (let i = 0; i < items.length; i += perPage) {
@@ -5435,6 +5446,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     buildCatalogCardHtml,
     getPrintDensity,
     printCatalogCardCss,
+    printImgZoom,
     buildShopCatalogHtml,
     buildShopCoverHtml,
     exportShopCatalog,
