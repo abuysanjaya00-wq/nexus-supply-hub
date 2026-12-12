@@ -260,9 +260,9 @@ const UNDO_LIMIT = 25;
 /** Catalog view: category browse vs Etsy-style shop plan */
 let catalogViewMode = 'category'; // 'category' | 'shops'
 let currentShopId = 'all';
-let shopPlan = { version: 4, maxPerShop: 200, builtAt: '', shops: [] };
-/** v9: shops grouped by title-analyzed product theme (Etsy niche). */
-const LS_SHOP_PLAN = 'b2b_shop_plan_v9';
+let shopPlan = { version: 5, maxPerShop: 200, builtAt: '', shops: [] };
+/** v10: title-theme shops + auto-designed brand shop names. */
+const LS_SHOP_PLAN = 'b2b_shop_plan_v10';
 /** Hard cap: every Etsy shop holds at most 200 listings. */
 const SHOP_MAX_PRODUCTS = 200;
 
@@ -375,35 +375,100 @@ function shopSupplierOfItem(it) {
  * Order matters: more specific product keywords first.
  */
 const SHOP_TITLE_THEMES = [
-  { key: 'christmas-decor', zh: '圣诞装饰', en: 'Christmas Decor', kw: /圣诞|圣诞节|Christmas|Xmas|圣誕|树裙|树顶|圣诞树|网纱|花环|花圈|铃铛装饰|雪人|麋鹿|姜饼/i },
-  { key: 'halloween-decor', zh: '万圣节装饰', en: 'Halloween Decor', kw: /万圣节|Halloween|南瓜灯|骷髅|鬼节|蝙蝠装饰/i },
-  { key: 'necklace-jewelry', zh: '项链吊坠', en: 'Necklace & Pendant', kw: /项链|吊坠|项坠|锁骨链|颈链|古巴链|pendant|necklace|choker/i },
-  { key: 'earrings', zh: '耳环耳钉', en: 'Earrings', kw: /耳环|耳钉|耳坠|耳饰|earring/i },
-  { key: 'bracelet-ring', zh: '手链戒指', en: 'Bracelet & Ring', kw: /手链|手镯|手环|戒指|指环|bracelet|bangle|ring\b/i },
-  { key: 'keychain', zh: '钥匙扣挂件', en: 'Keychain Charms', kw: /钥匙扣|钥匙链|挂件|包包挂|钥匙圈|keychain|key\s*ring|charm/i },
-  { key: 'wall-decor', zh: '墙饰挂画', en: 'Wall Decor', kw: /墙贴|墙饰|挂画|门牌|门挂|壁画|墙面|wall\s*art|wall\s*decor|plaque/i },
-  { key: 'home-textile', zh: '家纺布艺', en: 'Home Textiles', kw: /抱枕|枕套|毯|窗帘|桌布|餐垫|毛巾|浴帘|cushion|pillow|blanket|towel/i },
-  { key: 'kitchen-dining', zh: '餐饮厨具', en: 'Kitchen & Dining', kw: /马克杯|杯垫|开瓶器|饭盒|砧板|厨|餐具|mug|coaster|kitchen|cutlery/i },
-  { key: 'garden-outdoor', zh: '庭院户外', en: 'Garden & Outdoor', kw: /花园旗|风铃|园艺|庭院|户外|garden|wind\s*chime|yard/i },
-  { key: 'pet-goods', zh: '宠物用品', en: 'Pet Goods', kw: /宠物|狗|猫|宠粮|牵引|pet\b|dog\b|cat\b|puppy|kitten/i },
-  { key: 'bags-wallets', zh: '包袋钱包', en: 'Bags & Wallets', kw: /钱包|手提包|斜挎|收纳包|帆布袋|箱包|wallet|handbag|tote|purse/i },
-  { key: 'apparel', zh: '服装配饰', en: 'Apparel', kw: /T恤|卫衣|帽子|围巾|服饰|shirt|hoodie|cap\b|scarf|apparel/i },
-  { key: 'phone-tech', zh: '手机配件', en: 'Phone Accessories', kw: /手机壳|手机支架|充电|耳机套|phone\s*case|phone\s*stand/i },
-  { key: 'stationery', zh: '办公文具', en: 'Stationery', kw: /笔记本|贴纸|笔筒|书签|文具|notebook|sticker|stationery/i },
-  { key: 'party-gifts', zh: '派对礼品', en: 'Party & Gifts', kw: /礼品袋|礼品盒|气球|横幅|派对|邀请函|party|gift\s*bag|banner/i },
-  { key: 'toys-games', zh: '玩具游戏', en: 'Toys & Games', kw: /玩具|拼图|积木|玩偶|toy|puzzle|plush/i },
-  { key: 'beauty', zh: '美妆个护', en: 'Beauty & Care', kw: /美妆|护肤|化妆|镜子|beauty|skincare|makeup|cosmetic/i },
-  { key: 'auto', zh: '汽摩用品', en: 'Auto Accessories', kw: /车载|汽车|摩托|车用|auto|car\s*access/i },
+  { key: 'christmas-decor', zh: '圣诞装饰', en: 'Christmas Decor', shopEn: 'TwinklePine Studio', shopZh: '松光圣诞工坊', kw: /圣诞|圣诞节|Christmas|Xmas|圣誕|树裙|树顶|圣诞树|网纱|花环|花圈|铃铛装饰|雪人|麋鹿|姜饼/i },
+  { key: 'halloween-decor', zh: '万圣节装饰', en: 'Halloween Decor', shopEn: 'Moonlit Haunt Co', shopZh: '月影万圣馆', kw: /万圣节|Halloween|南瓜灯|骷髅|鬼节|蝙蝠装饰/i },
+  { key: 'necklace-jewelry', zh: '项链吊坠', en: 'Necklace & Pendant', shopEn: 'Lumen Necklace Co', shopZh: '琉光项链馆', kw: /项链|吊坠|项坠|锁骨链|颈链|古巴链|pendant|necklace|choker/i },
+  { key: 'earrings', zh: '耳环耳钉', en: 'Earrings', shopEn: 'Glimmer Ear Atelier', shopZh: '微光耳饰社', kw: /耳环|耳钉|耳坠|耳饰|earring/i },
+  { key: 'bracelet-ring', zh: '手链戒指', en: 'Bracelet & Ring', shopEn: 'Ringlet & Band', shopZh: '环语手作', kw: /手链|手镯|手环|戒指|指环|bracelet|bangle|ring\b/i },
+  { key: 'keychain', zh: '钥匙扣挂件', en: 'Keychain Charms', shopEn: 'PocketCharm Shop', shopZh: '口袋挂件铺', kw: /钥匙扣|钥匙链|挂件|包包挂|钥匙圈|keychain|key\s*ring|charm/i },
+  { key: 'wall-decor', zh: '墙饰挂画', en: 'Wall Decor', shopEn: 'WallStory Studio', shopZh: '墙语装饰社', kw: /墙贴|墙饰|挂画|门牌|门挂|壁画|墙面|wall\s*art|wall\s*decor|plaque/i },
+  { key: 'home-textile', zh: '家纺布艺', en: 'Home Textiles', shopEn: 'SoftNest Home', shopZh: '软巢家纺', kw: /抱枕|枕套|毯|窗帘|桌布|餐垫|毛巾|浴帘|cushion|pillow|blanket|towel/i },
+  { key: 'kitchen-dining', zh: '餐饮厨具', en: 'Kitchen & Dining', shopEn: 'Tabletide Kitchen', shopZh: '餐潮厨物', kw: /马克杯|杯垫|开瓶器|饭盒|砧板|厨|餐具|mug|coaster|kitchen|cutlery/i },
+  { key: 'garden-outdoor', zh: '庭院户外', en: 'Garden & Outdoor', shopEn: 'YardWhisper Co', shopZh: '庭语户外', kw: /花园旗|风铃|园艺|庭院|户外|garden|wind\s*chime|yard/i },
+  { key: 'pet-goods', zh: '宠物用品', en: 'Pet Goods', shopEn: 'Pawday Goods', shopZh: '爪日宠物铺', kw: /宠物|狗|猫|宠粮|牵引|pet\b|dog\b|cat\b|puppy|kitten/i },
+  { key: 'bags-wallets', zh: '包袋钱包', en: 'Bags & Wallets', shopEn: 'CarryLittle Co', shopZh: '随身小包社', kw: /钱包|手提包|斜挎|收纳包|帆布袋|箱包|wallet|handbag|tote|purse/i },
+  { key: 'apparel', zh: '服装配饰', en: 'Apparel', shopEn: 'Threadway Apparel', shopZh: '线途服饰', kw: /T恤|卫衣|帽子|围巾|服饰|shirt|hoodie|cap\b|scarf|apparel/i },
+  { key: 'phone-tech', zh: '手机配件', en: 'Phone Accessories', shopEn: 'CasePulse Tech', shopZh: '壳律数码', kw: /手机壳|手机支架|充电|耳机套|phone\s*case|phone\s*stand/i },
+  { key: 'stationery', zh: '办公文具', en: 'Stationery', shopEn: 'Inkbench Studio', shopZh: '墨台文具', kw: /笔记本|贴纸|笔筒|书签|文具|notebook|sticker|stationery/i },
+  { key: 'party-gifts', zh: '派对礼品', en: 'Party & Gifts', shopEn: 'CelebrateBox Co', shopZh: '礼遇派对', kw: /礼品袋|礼品盒|气球|横幅|派对|邀请函|party|gift\s*bag|banner/i },
+  { key: 'toys-games', zh: '玩具游戏', en: 'Toys & Games', shopEn: 'Playnook Toys', shopZh: '玩角玩具', kw: /玩具|拼图|积木|玩偶|toy|puzzle|plush/i },
+  { key: 'beauty', zh: '美妆个护', en: 'Beauty & Care', shopEn: 'SoftGlow Beauty', shopZh: '柔光美护', kw: /美妆|护肤|化妆|镜子|beauty|skincare|makeup|cosmetic/i },
+  { key: 'auto', zh: '汽摩用品', en: 'Auto Accessories', shopEn: 'Roadkit Auto', shopZh: '路匣车品', kw: /车载|汽车|摩托|车用|auto|car\s*access/i },
 ];
+
+const SHOP_NAME_SUFFIXES = ['Studio', 'Co', 'Atelier', 'Shop', 'House', 'Works'];
+const SHOP_NAME_SUFFIXES_ZH = ['工坊', '馆', '社', '铺', '工作室', '小店'];
+
+/**
+ * Auto-design an Etsy-style shop name from product theme (+ split part).
+ * Uses curated brand names per niche; falls back to title/theme words.
+ */
+function designShopName(theme, part, parts, sampleTitles) {
+  const t = theme || {};
+  const preset = SHOP_TITLE_THEMES.find((x) => x.key === t.key);
+  let nameEn = (preset && preset.shopEn) || '';
+  let nameZh = (preset && preset.shopZh) || '';
+
+  if (!nameEn) {
+    const enBase = String(t.en || supplierToShopEnglish(t.zh) || 'Handmade Finds')
+      .replace(/\s*&\s*/g, ' ')
+      .trim();
+    const first = enBase.split(/\s+/)[0] || 'Handmade';
+    nameEn = /studio|shop|co|atelier|house|works/i.test(enBase)
+      ? enBase
+      : `${first} ${SHOP_NAME_SUFFIXES[Math.abs(hashStr(t.key || first)) % SHOP_NAME_SUFFIXES.length]}`;
+  }
+  if (!nameZh) {
+    const zhBase = String(t.zh || '精选好物').replace(/·.*$/, '').trim();
+    const suf = SHOP_NAME_SUFFIXES_ZH[Math.abs(hashStr(t.key || zhBase)) % SHOP_NAME_SUFFIXES_ZH.length];
+    nameZh = /工坊|馆|社|铺|工作室|小店$/.test(zhBase) ? zhBase : `${zhBase}${suf}`;
+  }
+
+  // If still generic, peek at a sample title for a distinctive word.
+  if ((!preset || t.key === 'uncategorized') && Array.isArray(sampleTitles) && sampleTitles.length) {
+    const tip = designNameHintFromTitles(sampleTitles);
+    if (tip.en) nameEn = tip.en;
+    if (tip.zh) nameZh = tip.zh;
+  }
+
+  const p = Math.max(1, Number(part) || 1);
+  const total = Math.max(1, Number(parts) || 1);
+  if (total > 1) {
+    const pad = String(p).padStart(2, '0');
+    nameEn = `${nameEn} ${pad}`;
+    nameZh = `${nameZh} · ${p}/${total}`;
+  }
+  return { nameEn, nameZh };
+}
+
+function hashStr(s) {
+  let h = 0;
+  const str = String(s || '');
+  for (let i = 0; i < str.length; i += 1) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+  return h;
+}
+
+/** Pull a short brandable hint from product titles when theme is unknown. */
+function designNameHintFromTitles(titles) {
+  const blob = (titles || []).slice(0, 12).map((t) => String(t || '')).join(' ');
+  const enWord = (blob.match(/\b([A-Z][a-z]{3,12}|[A-Za-z]{4,10})\b/) || [])[1];
+  const zhWord = (blob.match(/([\u4e00-\u9fff]{2,6})/) || [])[1];
+  const sufEn = SHOP_NAME_SUFFIXES[Math.abs(hashStr(blob)) % SHOP_NAME_SUFFIXES.length];
+  const sufZh = SHOP_NAME_SUFFIXES_ZH[Math.abs(hashStr(blob + 'zh')) % SHOP_NAME_SUFFIXES_ZH.length];
+  return {
+    en: enWord ? `${enWord} ${sufEn}` : '',
+    zh: zhWord ? `${zhWord}${sufZh}` : '',
+  };
+}
 
 function inferShopThemeFromTitle(title) {
   const text = String(title || '').trim();
   if (!text) {
-    return { key: 'uncategorized', zh: '未识别品类', en: 'Unsorted Finds', matched: false };
+    return { key: 'uncategorized', zh: '未识别品类', en: 'Unsorted Finds', shopEn: 'Found & Gathered', shopZh: '拾集精选铺', matched: false };
   }
   for (const t of SHOP_TITLE_THEMES) {
     if (t.kw.test(text)) {
-      return { key: t.key, zh: t.zh, en: t.en, matched: true };
+      return { key: t.key, zh: t.zh, en: t.en, shopEn: t.shopEn, shopZh: t.shopZh, matched: true };
     }
   }
   // Fallback: reuse catalog auto-categorize L2 as a coarse shop niche.
@@ -418,7 +483,7 @@ function inferShopThemeFromTitle(title) {
       };
     }
   } catch (e) { /* autoCategorize may be declared later; ignore */ }
-  return { key: 'uncategorized', zh: '未识别品类', en: 'Unsorted Finds', matched: false };
+  return { key: 'uncategorized', zh: '未识别品类', en: 'Unsorted Finds', shopEn: 'Found & Gathered', shopZh: '拾集精选铺', matched: false };
 }
 
 function shopThemeOfItem(it) {
@@ -525,11 +590,12 @@ function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
       const slice = list.slice(p * max, (p + 1) * max);
       const part = p + 1;
       const en = theme.en || supplierToShopEnglish(theme.zh);
-      const pad = String(part).padStart(2, '0');
-      const nameEn = parts > 1 ? `${en} Shop ${pad}` : `${en} Shop`;
-      const nameZh = parts > 1
-        ? `${theme.zh} · 店铺 ${part}/${parts}`
-        : `${theme.zh} · Etsy 店铺`;
+      const designed = designShopName(
+        theme,
+        part,
+        parts,
+        slice.map(({ it }) => it && it.title).filter(Boolean),
+      );
       shops.push({
         id: shopSlug(theme.key || theme.zh, part),
         themeKey: theme.key,
@@ -542,8 +608,8 @@ function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
         craft: theme.zh,
         part,
         parts,
-        nameEn,
-        nameZh,
+        nameEn: designed.nameEn,
+        nameZh: designed.nameZh,
         count: slice.length,
         itemSeqs: slice.map(({ it, idx }) => (it._seq != null ? it._seq : `idx:${idx}`)),
         itemIndexes: slice.map(({ idx }) => idx),
@@ -583,7 +649,7 @@ function loadShopPlan() {
     if (!raw) return;
     const next = JSON.parse(raw);
     if (next && Array.isArray(next.shops)) {
-      shopPlan = Object.assign({ version: 4, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next, { maxPerShop: SHOP_MAX_PRODUCTS });
+      shopPlan = Object.assign({ version: 5, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next, { maxPerShop: SHOP_MAX_PRODUCTS });
     }
   } catch (e) {}
 }
@@ -628,7 +694,7 @@ function rebuildShopPlan(opts) {
     });
   });
   shopPlan = {
-    version: 4,
+    version: 5,
     maxPerShop: max,
     builtAt: new Date().toISOString(),
     shops: shops.map(({ itemIndexes, ...rest }) => rest),
@@ -753,7 +819,7 @@ function planEtsyShops() {
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
-  toast(`已按标题分析拆成 ${plan.shops.length} 个 Etsy 店铺（同品类同店，每店硬限 ${SHOP_MAX_PRODUCTS} 款）`, 'ok', 4500);
+  toast(`已按标题分析拆成 ${plan.shops.length} 个店铺（自动命名，每店最多 ${SHOP_MAX_PRODUCTS} 款）`, 'ok', 4500);
 }
 
 function switchShop(id) {
@@ -782,7 +848,7 @@ function renderShopPlanList() {
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
   </button>`).join('');
-  html += `<div class="shop-plan-hint">规则：根据商品标题识别品类后分店；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆成 Shop 01 / 02… 店内再按供应链相邻排列。</div>
+  html += `<div class="shop-plan-hint">规则：按标题识别品类分店，并自动设计店名（如 Lumen Necklace Co / 琉光项链馆）；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分。</div>
   <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按标题分析规划</button>`;
   host.innerHTML = html;
 }
@@ -3380,7 +3446,7 @@ function hardReset() {
   pushUndo('清空数据');
   parsedItems = [];
   localStorage.removeItem(LS_ITEMS);
-  shopPlan = { version: 4, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
+  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
   try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
   currentShopId = 'all';
@@ -3756,6 +3822,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     groupItemsIntoShopsBySupplier,
     groupItemsIntoShopsByTitleTheme,
     inferShopThemeFromTitle,
+    designShopName,
     shopThemeOfItem,
     shopCategoryOfItem,
     shopSupplierOfItem,
