@@ -405,6 +405,48 @@ th { color: var(--muted); font-size: 0.74rem; font-weight: 700; }
   text-align: center;
   line-height: 1.25;
 }
+.import-queue {
+  margin-top: 0.85rem;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.7rem 0.8rem;
+}
+.import-queue-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+.import-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.import-queue-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.35rem 0.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.86rem;
+}
+.import-queue-item:first-child { border-top: none; }
+kbd {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  background: #f8fafc;
+  font-size: 0.78em;
+  font-family: inherit;
+}
 .import-map-table select {
   min-width: 9rem;
   max-width: 100%;

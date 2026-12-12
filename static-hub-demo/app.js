@@ -104,7 +104,11 @@
     importImagesByRow: {},
     importDrafts: [],
     importBusy: false,
+    importQueueTick: 0,
   };
+
+  /** Pending File objects for multi-select import (kept outside ui to survive re-render). */
+  let pendingImportFiles = [];
 
   let state = load();
 
@@ -172,8 +176,71 @@
     }
   }
 
+  function stripHeavySupplyRow(p, level) {
+    const o = { ...p };
+    if (level >= 1) {
+      if (o.image && /^data:image\//i.test(String(o.image))) {
+        o.image = "";
+        o._image_stripped = true;
+        if (!o.image_status || o.image_status === "有图") o.image_status = "待补充";
+      }
+      if (Array.isArray(o.detail_images)) {
+        o.detail_images = o.detail_images
+          .filter((u) => u && !/^data:image\//i.test(String(u)))
+          .slice(0, 8);
+      }
+      delete o.raw_import;
+      delete o.unmapped_raw;
+    }
+    if (level >= 2) {
+      o.image = /^https?:\/\//i.test(String(o.image || "")) ? o.image : "";
+      o.detail_images = [];
+      o.tags = String(o.tags || "").slice(0, 200);
+      o.specs = String(o.specs || "").slice(0, 200);
+    }
+    if (level >= 3) {
+      o.image = "";
+      o.detail_images = [];
+      o.category_path = Array.isArray(o.category_path) ? o.category_path.slice(0, 3) : [];
+    }
+    return o;
+  }
+
+  /** Persist hub state with progressive lightening when localStorage quota is exceeded. */
   function save() {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    const tryWrite = (payload) => {
+      localStorage.setItem(KEY, JSON.stringify(payload));
+      return true;
+    };
+    try {
+      return tryWrite(state);
+    } catch (err) {
+      console.warn("localStorage 写入失败，尝试压缩后重试", err);
+      for (let level = 1; level <= 3; level += 1) {
+        try {
+          const supply = (state.supply || []).map((p) => stripHeavySupplyRow(p, level));
+          const importBatches = (state.importBatches || []).map((b) => ({
+            ...b,
+            skipped_detail: Array.isArray(b.skipped_detail) ? b.skipped_detail.slice(0, 80) : [],
+          }));
+          const payload = {
+            ...state,
+            supply,
+            importBatches,
+            audit: (state.audit || []).slice(0, 40),
+          };
+          tryWrite(payload);
+          state.supply = supply;
+          state.importBatches = importBatches;
+          state.audit = payload.audit;
+          ui.toast = `存储空间紧张，已自动精简图片/原始字段后保存（级别 ${level}）`;
+          return true;
+        } catch (err2) {
+          console.warn(`压缩级别 ${level} 仍失败`, err2);
+        }
+      }
+      throw err;
+    }
   }
 
   function audit(action, detail) {
@@ -979,6 +1046,50 @@
     ui.importDrafts = [];
     ui.importBusy = false;
     ui.listPaste = "";
+    pendingImportFiles = [];
+    ui.importQueueTick = 0;
+  }
+
+  function fileKey(file) {
+    return `${file.name}::${file.size}::${file.lastModified}`;
+  }
+
+  function enqueueImportFiles(fileList) {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (!incoming.length) return 0;
+    const seen = new Set(pendingImportFiles.map(fileKey));
+    let added = 0;
+    incoming.forEach((f) => {
+      const k = fileKey(f);
+      if (seen.has(k)) return;
+      seen.add(k);
+      pendingImportFiles.push(f);
+      added += 1;
+    });
+    ui.importQueueTick += 1;
+    return added;
+  }
+
+  function renderImportQueue() {
+    if (!pendingImportFiles.length) {
+      return `<p class="muted wrap-text">尚未选择文件。可多次点「添加文件」，或在对话框里按住 <kbd>Ctrl</kbd>（Mac：<kbd>⌘</kbd>）/ <kbd>Shift</kbd> 一次多选。</p>`;
+    }
+    const items = pendingImportFiles
+      .map((f, i) => {
+        const kb = f.size ? `${Math.max(1, Math.round(f.size / 1024))} KB` : "";
+        return `<li class="import-queue-item">
+          <span class="wrap-text">${esc(f.name)}</span>
+          <span class="muted">${esc(kb)}</span>
+          <button type="button" class="btn ghost small" data-act="import-queue-remove" data-idx="${i}">移除</button>
+        </li>`;
+      })
+      .join("");
+    return `<div class="import-queue">
+      <div class="import-queue-head"><strong>已选 ${pendingImportFiles.length} 个文件</strong>
+        <button type="button" class="btn ghost small" data-act="import-queue-clear">清空列表</button>
+      </div>
+      <ul class="import-queue-list">${items}</ul>
+    </div>`;
   }
 
   function importStepNav() {
@@ -998,7 +1109,7 @@
         <div class="import-launcher-row">
           <div>
             <h3>批量导入产品</h3>
-            <p class="muted wrap-text">支持 XLSX / XLS / CSV / TXT、粘贴 Excel、拖拽上传。导入先进入批次预览，人工确认后才写入产品总库；旧产品不会被覆盖。</p>
+            <p class="muted wrap-text">支持 XLSX / XLS / CSV / TXT、粘贴 Excel、拖拽上传；可一次选择多个文档合并导入。导入先进入批次预览，人工确认后才写入产品总库；旧产品不会被覆盖。</p>
           </div>
           <button type="button" class="btn" data-act="import-open">打开导入工作台</button>
         </div>
@@ -1009,11 +1120,13 @@
     let body = "";
     if (ui.importStep === 1) {
       body = `<div class="import-drop" id="import-drop" tabindex="0">
-          <p><strong>拖拽文件到此处</strong>，或选择文件 / 粘贴表格</p>
-          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt；粘贴时请包含表头行。</p>
+          <p><strong>拖拽多个表格到此处</strong>，或点下方按钮添加文件</p>
+          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt。可<strong>多次添加</strong>，或在系统对话框按住 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>/<kbd>Shift</kbd> 一次多选；选完后点「开始合并导入」。</p>
           <div class="row import-actions">
-            <label class="btn">选择文件<input id="list-file" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/plain,text/csv" hidden /></label>
+            <label class="btn">添加文件<input id="list-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv" hidden /></label>
+            <button type="button" class="btn" data-act="import-queue-start" ${ui.importBusy || !pendingImportFiles.length ? "disabled" : ""}>开始合并导入（${pendingImportFiles.length}）</button>
           </div>
+          ${renderImportQueue()}
         </div>
         <label class="field">粘贴 Excel / CSV 文本
           <textarea id="list-paste" class="import-paste" placeholder="名称&#9;价格&#9;类目&#9;店铺&#9;工艺&#9;图片">${esc(ui.listPaste)}</textarea>
@@ -1119,17 +1232,23 @@
         </div>`;
     } else {
       const selected = ui.importDrafts.filter((d) => d.selected);
+      const largeHint = selected.length > 800
+        ? `<p class="muted wrap-text">本次 ${selected.length} 条属于大批量：写入时会自动精简超大字段，并跳过自动同步 Catalog Pro（入库后可手动同步）。写入过程中请勿关闭页面。</p>`
+        : selected.length > 400
+          ? `<p class="muted wrap-text">数量较多时写入可能需要几十秒，请耐心等待进度提示。</p>`
+          : "";
       body = `<div class="callout"><strong>人工确认入库</strong>
         将追加 <strong>${selected.length}</strong> 条到产品总库。重复商品链接会跳过且不新建 Product_ID。不会覆盖旧产品，不会重置本机数据。</div>
+        ${largeHint}
         <ul class="list">
           <li>来源：${esc(ui.importSourceLabel)}</li>
           <li>选中：${selected.length} / ${ui.importDrafts.length}</li>
           <li>跳过重复/错误：${ui.importDrafts.length - selected.length}</li>
         </ul>
         <div class="row import-actions">
-          <button type="button" class="btn ghost" data-act="import-step" data-step="4">返回预览</button>
-          <button type="button" class="btn" data-act="import-commit" ${selected.length ? "" : "disabled"}>确认写入产品总库</button>
-          <button type="button" class="btn ghost" data-act="import-close">取消</button>
+          <button type="button" class="btn ghost" data-act="import-step" data-step="4" ${ui.importBusy ? "disabled" : ""}>返回预览</button>
+          <button type="button" class="btn" data-act="import-commit" ${selected.length && !ui.importBusy ? "" : "disabled"}>${ui.importBusy ? "正在写入…" : "确认写入产品总库"}</button>
+          <button type="button" class="btn ghost" data-act="import-close" ${ui.importBusy ? "disabled" : ""}>取消</button>
         </div>`;
     }
 
@@ -1988,17 +2107,21 @@
         });
       });
       drop.addEventListener("drop", (e) => {
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file) beginImportFromFile(file);
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || !files.length) return;
+        const n = enqueueImportFiles(files);
+        toast(n ? `已加入 ${n} 个文件，可继续添加或开始导入` : "文件已在列表中");
+        render();
       });
     }
     const listFile = document.getElementById("list-file");
     if (listFile) listFile.addEventListener("change", () => {
-      const file = listFile.files && listFile.files[0];
-      if (!file) return;
-      beginImportFromFile(file).finally(() => {
-        listFile.value = "";
-      });
+      const files = listFile.files;
+      if (!files || !files.length) return;
+      const n = enqueueImportFiles(files);
+      listFile.value = "";
+      toast(n ? `已加入 ${n} 个文件，可继续添加或开始导入` : "文件已在列表中");
+      render();
     });
     const intakeFile = document.getElementById("intake-file");
     if (intakeFile) intakeFile.addEventListener("change", () => {
@@ -2074,48 +2197,137 @@
     return true;
   }
 
-  async function beginImportFromFile(file) {
-    if (ui.importBusy) return false;
-    ui.importBusy = true;
-    try {
-      const name = String(file.name || "file");
-      if (isSpreadsheetFile(file)) {
-        const buf = await file.arrayBuffer();
-        if (typeof XLSX === "undefined") throw new Error("缺少 XLSX 库");
-        const wb = XLSX.read(buf, { type: "array", cellDates: true });
-        const { imgs, anchorMap } = await loadXlsxEmbeddedImages(buf);
-        const matrix = [];
-        let imagesByExcelRow = {};
-        wb.SheetNames.forEach((sn, sheetIdx) => {
-          const sheet = wb.Sheets[sn];
-          if (!sheet) return;
-          const part = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
-          if (!matrix.length) {
-            matrix.push(...part);
-            imagesByExcelRow = anchorMap[sheetIdx] || {};
-          } else if (part.length > 1) {
-            matrix.push(...part.slice(1));
-          }
-        });
-        const hasAnchor = Object.keys(imagesByExcelRow).length > 0;
-        if (!hasAnchor && imgs.length) {
-          // sequential fallback applied later in drafts via excel row keys 1..n
-          imgs.forEach((img, i) => {
-            if (!imagesByExcelRow[i + 1]) imagesByExcelRow[i + 1] = img.data;
+  async function readImportFileParts(file) {
+    const name = String(file?.name || "file");
+    if (isSpreadsheetFile(file)) {
+      const buf = await file.arrayBuffer();
+      if (typeof XLSX === "undefined") throw new Error("缺少 XLSX 库");
+      const wb = XLSX.read(buf, { type: "array", cellDates: true });
+      const { imgs, anchorMap } = await loadXlsxEmbeddedImages(buf);
+      const matrix = [];
+      let imagesByExcelRow = {};
+      wb.SheetNames.forEach((sn, sheetIdx) => {
+        const sheet = wb.Sheets[sn];
+        if (!sheet) return;
+        const part = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+        if (!matrix.length) {
+          matrix.push(...part);
+          imagesByExcelRow = { ...(anchorMap[sheetIdx] || {}) };
+        } else if (part.length > 1) {
+          const base = Math.max(0, matrix.length - 1);
+          matrix.push(...part.slice(1));
+          const sheetImgs = anchorMap[sheetIdx] || {};
+          Object.keys(sheetImgs).forEach((rowKey) => {
+            const r = Number(rowKey);
+            if (!Number.isFinite(r)) return;
+            imagesByExcelRow[base + r] = sheetImgs[rowKey];
           });
+        }
+      });
+      const hasAnchor = Object.keys(imagesByExcelRow).length > 0;
+      if (!hasAnchor && imgs.length) {
+        imgs.forEach((img, i) => {
+          if (!imagesByExcelRow[i + 1]) imagesByExcelRow[i + 1] = img.data;
+        });
+      }
+      return { matrix, imagesByExcelRow, name };
+    }
+    const text = await file.text();
+    return {
+      matrix: window.ProductImport.matrixFromText(text),
+      imagesByExcelRow: {},
+      name,
+    };
+  }
+
+  async function beginImportFromFile(file) {
+    return beginImportFromFiles(file ? [file] : []);
+  }
+
+  /** Merge one or many spreadsheet/text files into a single import batch. */
+  async function beginImportFromFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return false;
+    if (ui.importBusy) return false;
+    const PI = window.ProductImport;
+    if (!PI) {
+      toast("导入模块未加载");
+      return false;
+    }
+
+    ui.importBusy = true;
+    render();
+    try {
+      if (files.length === 1) {
+        const { matrix, imagesByExcelRow, name } = await readImportFileParts(files[0]);
+        if (files[0] && !isSpreadsheetFile(files[0])) {
+          try { ui.listPaste = await files[0].text(); } catch { /* ignore */ }
         }
         return applyImportMatrix(matrix, `文件:${name}`, imagesByExcelRow);
       }
-      const text = await file.text();
-      ui.listPaste = text;
-      const matrix = window.ProductImport.matrixFromText(text);
-      return applyImportMatrix(matrix, `文件:${name}`, {});
+
+      const fieldKeys = PI.TARGET_FIELDS.map((f) => f.key).filter((k) => k && k !== "_skip");
+      const fieldLabels = fieldKeys.map((k) => (PI.TARGET_FIELDS.find((f) => f.key === k) || {}).label || k);
+      const mergedRows = [];
+      const mergedImages = {};
+      const sourceNames = [];
+      let failures = 0;
+      let emptyFiles = 0;
+
+      for (const file of files) {
+        try {
+          const { matrix, imagesByExcelRow, name } = await readImportFileParts(file);
+          const { headers, rows } = PI.headersAndRows(matrix);
+          if (!rows.length) {
+            emptyFiles += 1;
+            continue;
+          }
+          const { mapping } = PI.autoMapHeaders(headers);
+          const fieldToIdx = {};
+          Object.entries(mapping).forEach(([ck, field]) => {
+            if (!field || field === "_skip") return;
+            fieldToIdx[field] = Number(ck.replace(/^c/, ""));
+          });
+          sourceNames.push(name);
+          rows.forEach((cols, i) => {
+            const excelRow = i + 1;
+            const out = fieldKeys.map((fk) => {
+              const idx = fieldToIdx[fk];
+              return idx == null ? "" : (cols[idx] ?? "");
+            });
+            mergedRows.push(out);
+            const newExcelRow = mergedRows.length;
+            if (imagesByExcelRow && imagesByExcelRow[excelRow]) {
+              mergedImages[newExcelRow] = imagesByExcelRow[excelRow];
+            }
+          });
+        } catch (err) {
+          console.error(err);
+          failures += 1;
+        }
+      }
+
+      if (!mergedRows.length) {
+        toast(
+          failures || emptyFiles
+            ? `未能读到产品行（失败 ${failures}，空文件 ${emptyFiles}）`
+            : "没有读到产品行",
+        );
+        return false;
+      }
+
+      const matrix = [fieldLabels, ...mergedRows];
+      const label = `多文件:${sourceNames.length}个${failures ? `·失败${failures}` : ""}${emptyFiles ? `·空${emptyFiles}` : ""}`;
+      const ok = applyImportMatrix(matrix, label, mergedImages);
+      if (ok) toast(`已合并 ${sourceNames.length} 个文件 · ${mergedRows.length} 行`);
+      return ok;
     } catch (err) {
       console.error(err);
       toast(err?.message || "文件读取失败");
       return false;
     } finally {
       ui.importBusy = false;
+      render();
     }
   }
 
@@ -2138,27 +2350,40 @@
     render();
   }
 
-  function commitImportBatch() {
+  async function commitImportBatch() {
     const selected = ui.importDrafts.filter((d) => d.selected && d.check_status !== "不可导入");
     if (!selected.length) return toast("没有可入库的产品");
+    if (ui.importBusy) return toast("正在写入，请稍候…");
 
     const before = state.supply.slice();
     const batchId = uid("batch");
     const at = new Date().toISOString();
     const added = [];
     const skipped = [];
+    const keepRaw = selected.length <= 400;
+    const autoSyncCatalog = selected.length <= 800;
+
+    ui.importBusy = true;
+    ui.toast = `正在写入产品总库（0 / ${selected.length}）…`;
+    render();
+    await new Promise((r) => setTimeout(r, 40));
 
     try {
-      for (const d of selected) {
-        const link = (d.product_url || "").toLowerCase();
+      const existingLinks = new Set(
+        (state.supply || [])
+          .map((p) => String(p.link1688 || p.product_url || "").trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const chunk = 400;
+      for (let i = 0; i < selected.length; i += 1) {
+        const d = selected[i];
+        const link = String(d.product_url || "").trim().toLowerCase();
         if (link) {
-          const exists = state.supply.find(
-            (p) => String(p.link1688 || p.product_url || "").toLowerCase() === link,
-          );
-          if (exists) {
-            skipped.push({ draft_id: d.draft_id, reason: "duplicate_link", product_id: exists.product_id || exists.id });
+          if (existingLinks.has(link)) {
+            skipped.push({ draft_id: d.draft_id, reason: "duplicate_link" });
             continue;
           }
+          existingLinks.add(link);
         }
         const productId = uid("pid");
         const cats =
@@ -2171,12 +2396,17 @@
             category_path: d.category_path || [],
             source_category: d.category || "",
           };
+        let image = d.image || "";
+        // Prefer URL images for bulk persistence; drop huge inline base64 early.
+        if (selected.length > 200 && /^data:image\//i.test(image) && image.length > 120000) {
+          image = "";
+        }
         const row = {
           id: uid("row"),
           product_id: productId,
           title: d.product_name,
-          image: d.image || "",
-          detail_images: d.detail_images || [],
+          image,
+          detail_images: Array.isArray(d.detail_images) ? d.detail_images.slice(0, 8) : [],
           link1688: d.product_url || "",
           product_url: d.product_url || "",
           shop: d.supplier_name || "未填店铺",
@@ -2209,16 +2439,28 @@
           l2: d.l2 || cats.l2 || "",
           l3: d.l3 || cats.l3 || guessL3(d.product_name, d.category || ""),
           fit: fitOf(d.product_name, d.category || ""),
-          verify_status: d.image ? "待核实" : "待补充",
-          image_status: d.image_status || (d.image ? "有图" : "待补充"),
+          verify_status: image ? "待核实" : "待补充",
+          image_status: d.image_status || (image ? "有图" : "待补充"),
           import_batch_id: batchId,
           import_at: at,
           import_source: ui.importSourceLabel,
-          raw_import: d.raw,
-          unmapped_raw: d.unmapped_raw,
         };
+        if (keepRaw) {
+          row.raw_import = d.raw;
+          row.unmapped_raw = d.unmapped_raw;
+        }
         state.supply.unshift(row);
         added.push(row);
+
+        if (i > 0 && i % chunk === 0) {
+          ui.toast = `正在写入产品总库（${i} / ${selected.length}）…`;
+          const toastEl = document.getElementById("toast");
+          if (toastEl) {
+            toastEl.hidden = false;
+            toastEl.textContent = ui.toast;
+          }
+          await new Promise((r) => setTimeout(r, 0));
+        }
       }
 
       state.importBatches = state.importBatches || [];
@@ -2228,7 +2470,7 @@
         source: ui.importSourceLabel,
         added: added.length,
         skipped: skipped.length,
-        skipped_detail: skipped,
+        skipped_detail: skipped.slice(0, 80),
         total_drafts: ui.importDrafts.length,
       });
       state.importBatches = state.importBatches.slice(0, 40);
@@ -2236,7 +2478,12 @@
       save();
 
       let catalogMsg = "";
-      if (added.length && window.CatalogPro && typeof window.CatalogPro.importFromHubSupply === "function") {
+      if (
+        added.length
+        && autoSyncCatalog
+        && window.CatalogPro
+        && typeof window.CatalogPro.importFromHubSupply === "function"
+      ) {
         try {
           const sync = window.CatalogPro.importFromHubSupply(added, { silent: true });
           catalogMsg = `；Catalog Pro 新增 ${sync.added}${sync.skipped ? `、跳过 ${sync.skipped}` : ""}`;
@@ -2246,16 +2493,27 @@
           console.error(syncErr);
           catalogMsg = "；Catalog Pro 同步失败（总库已保存）";
         }
+      } else if (added.length && !autoSyncCatalog) {
+        catalogMsg = "；数量较大，已跳过自动同步 Catalog Pro，请稍后手动点「同步到 Catalog Pro」";
       }
 
       resetImportWizard();
       ui.importOpen = false;
+      ui.importBusy = false;
       toast(`已入库 ${added.length} 个产品${skipped.length ? `，跳过重复 ${skipped.length}` : ""}${catalogMsg}`);
+      render();
       return true;
     } catch (err) {
       console.error(err);
       state.supply = before;
-      toast("入库失败，未写入半截数据");
+      ui.importBusy = false;
+      const quota = /quota|exceeded|存储/i.test(String(err?.name || "") + String(err?.message || ""));
+      toast(
+        quota
+          ? "入库失败：浏览器本地存储空间不足。请减少单次导入数量，或先清除本机数据后再试。"
+          : `入库失败：${err?.message || "未知错误"}（未写入半截数据）`,
+      );
+      render();
       return false;
     }
   }
@@ -2323,6 +2581,29 @@
       ui.importOpen = false;
       return render();
     }
+    if (act === "import-queue-clear") {
+      pendingImportFiles = [];
+      ui.importQueueTick += 1;
+      return render();
+    }
+    if (act === "import-queue-remove") {
+      const idx = Number(el.getAttribute("data-idx"));
+      if (Number.isFinite(idx) && idx >= 0 && idx < pendingImportFiles.length) {
+        pendingImportFiles.splice(idx, 1);
+        ui.importQueueTick += 1;
+      }
+      return render();
+    }
+    if (act === "import-queue-start") {
+      if (!pendingImportFiles.length) return toast("请先添加表格文件");
+      const files = pendingImportFiles.slice();
+      return beginImportFromFiles(files).then((ok) => {
+        if (ok) {
+          pendingImportFiles = [];
+          ui.importQueueTick += 1;
+        }
+      });
+    }
     if (act === "import-parse-paste") return beginImportFromPaste();
     if (act === "import-step") {
       const step = Number(el.getAttribute("data-step") || "1");
@@ -2337,8 +2618,9 @@
       return render();
     }
     if (act === "import-commit") {
+      if (ui.importBusy) return toast("正在写入，请稍候…");
       commitImportBatch();
-      return render();
+      return;
     }
     if (act === "toggle-filters") {
       ui.filtersOpen = !ui.filtersOpen;
