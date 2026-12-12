@@ -2052,12 +2052,8 @@ async function parseExcelFile(file) {
 function fmt(n) { return (Math.round((num(n) + Number.EPSILON) * 100) / 100).toFixed(2); }
 
 function renderItemCardHtml(item, idx, bg) {
+  // Customer-facing cards/PDF must NOT show internal margin ("我的净利").
   const p = calcPricing(item, APP_CFG);
-  let badge = '';
-  if (p.rawPrice > 0) {
-    if (p.isLoss) badge = `<span class="badge loss">亏损</span>`;
-    else if (p.myMarginPct < 8) badge = `<span class="badge thin">薄利</span>`;
-  }
   const imgHtml = (!item.src)
     ? `<div class="no-img">暂无图片</div>`
     : `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
@@ -2065,7 +2061,6 @@ function renderItemCardHtml(item, idx, bg) {
   return `
         <div class="card" onclick="openModal(${idx})">
           <div class="delete-btn" onclick="deleteItem(event, ${idx})">×</div>
-          ${badge}
           <div class="img-box ${bg}">${imgHtml}</div>
           <h3>${esc(item.title) || '&nbsp;'}</h3>
           <div class="card-craft">${esc(craft)}${item.shop_name_en ? ` · ${esc(item.shop_name_en)}` : ''}${item.logo_flag === 'logo' || item.logo_flag === 'suspect' ? ` · <span class="logo-flag">${item.logo_flag === 'logo' ? '含水印/Logo' : '可疑水印'}</span>` : ''}</div>
@@ -2073,10 +2068,6 @@ function renderItemCardHtml(item, idx, bg) {
             <div class="price-line dropship"><span class="price-label">Dropship</span><strong>$${fmt(p.drop)}</strong></div>
             <div class="price-line etsy"><span class="price-label">Etsy Retail</span><strong>$${fmt(p.retail)}</strong></div>
             <div class="price-line msrp"><span class="price-label">MSRP</span><strong>$${fmt(p.msrp)}</strong></div>
-          </div>
-          <div class="card-profit">
-            <span class="lbl">我的净利</span>
-            <span class="amt ${p.myProfit >= 0 ? 'pos' : 'neg'}">$${fmt(p.myProfit)}</span>
           </div>
         </div>`;
 }
@@ -2257,6 +2248,7 @@ function renderModalPrice(item) {
     <div class="modal-price-row"><span class="k">团队佣金（${p.commissionPct}%，店主承担）</span><span class="v">$${fmt(p.commission)}</span></div>
     <div class="modal-price-row"><span class="k">Etsy 平台费（店主支出）</span><span class="v">$${fmt(p.etsyFeeTotal)}</span></div>
     ${hasCustom ? `<div class="modal-price-row"><span class="k" style="color:#d97706;font-weight:700;">✏️ 已手工改价</span><span class="v" style="color:#d97706;">以手填价为准</span></div>` : ''}
+    <div class="price-group-title">内部利润（仅自己可见，不会进 PDF / 店铺画册）</div>
     <div class="profit-box">
       <div class="profit-card ${p.isLoss ? 'loss' : 'mine'}">
         <div class="t">💰 我的净利</div>
