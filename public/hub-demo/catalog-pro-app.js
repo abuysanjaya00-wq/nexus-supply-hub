@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 类目</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span>📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"shops\" onclick=\"planEtsyShops()\">🏪 店铺规划</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 翻译标题</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/工艺…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -251,6 +251,13 @@ let APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG));
 let undoStack = [];
 const UNDO_LIMIT = 25;
 
+/** Catalog view: category browse vs Etsy-style shop plan */
+let catalogViewMode = 'category'; // 'category' | 'shops'
+let currentShopId = 'all';
+let shopPlan = { version: 1, maxPerShop: 200, builtAt: '', shops: [] };
+const LS_SHOP_PLAN = 'b2b_shop_plan_v6';
+const SHOP_MAX_PRODUCTS = 200;
+
 /* ---------- Toast ---------- */
 function toast(msg, type = '', ms = 2600) {
   const box = $cpro('toastBox');
@@ -269,6 +276,456 @@ function esc(s) {
 }
 /** 用于 onclick 内联字符串参数 */
 function A(s) { return esc(JSON.stringify(String(s == null ? '' : s))); }
+
+/** Normalize craft labels used for Etsy shop grouping. */
+function normalizeCraftName(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+  if (!s || s === '-' || s === '—' || /未标注|未知|null|undefined/i.test(s)) return '未标注工艺';
+  return s.slice(0, 48);
+}
+
+function craftOfItem(it) {
+  return normalizeCraftName(it && it.craft);
+}
+
+/** Rough English shop label for Etsy-style covers. */
+function craftToShopEnglish(craft) {
+  const map = {
+    '刺绣': 'Embroidery',
+    '激光雕刻': 'Laser Engraving',
+    '滴胶': 'Resin',
+    '木雕': 'Wood Carving',
+    '陶瓷': 'Ceramic',
+    '金属': 'Metalwork',
+    '皮革': 'Leather',
+    '编织': 'Weaving',
+    '印花': 'Print',
+    '未标注工艺': 'Mixed Craft',
+  };
+  if (map[craft]) return map[craft];
+  if (/^[A-Za-z0-9 .,&'/-]+$/.test(craft)) return craft;
+  return 'Handmade Craft';
+}
+
+function shopSlug(craft, part) {
+  const base = String(craft || 'craft')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28) || 'craft';
+  return `shop-${base}-${part}`;
+}
+
+/**
+ * Split catalog items into Etsy-style shops:
+ * same craft stays together; each shop capped at maxPerShop (default 200).
+ */
+function groupItemsIntoShopsByCraft(items, maxPerShop) {
+  const max = Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS);
+  const groups = new Map();
+  (items || []).forEach((it, idx) => {
+    const craft = craftOfItem(it);
+    if (!groups.has(craft)) groups.set(craft, []);
+    groups.get(craft).push({ it, idx });
+  });
+
+  const crafts = [...groups.keys()].sort((a, b) => {
+    if (a === '未标注工艺') return 1;
+    if (b === '未标注工艺') return -1;
+    return groups.get(b).length - groups.get(a).length || a.localeCompare(b, 'zh');
+  });
+
+  const shops = [];
+  crafts.forEach((craft) => {
+    const list = groups.get(craft).slice().sort((a, b) => {
+      const sa = num(a.it._seq, a.idx);
+      const sb = num(b.it._seq, b.idx);
+      return sa - sb;
+    });
+    const parts = Math.max(1, Math.ceil(list.length / max));
+    for (let p = 0; p < parts; p += 1) {
+      const slice = list.slice(p * max, (p + 1) * max);
+      const part = p + 1;
+      const en = craftToShopEnglish(craft);
+      const pad = String(part).padStart(2, '0');
+      const nameEn = parts > 1 ? `${en} Studio ${pad}` : `${en} Studio`;
+      const nameZh = parts > 1 ? `${craft} · 店铺 ${part}/${parts}` : `${craft} · Etsy 店铺`;
+      shops.push({
+        id: shopSlug(craft, part),
+        craft,
+        part,
+        parts,
+        nameEn,
+        nameZh,
+        count: slice.length,
+        itemSeqs: slice.map(({ it, idx }) => (it._seq != null ? it._seq : `idx:${idx}`)),
+        itemIndexes: slice.map(({ idx }) => idx),
+      });
+    }
+  });
+  return shops;
+}
+
+function saveShopPlan() {
+  try { localStorage.setItem(LS_SHOP_PLAN, JSON.stringify(shopPlan)); } catch (e) {}
+}
+
+function loadShopPlan() {
+  try {
+    const raw = localStorage.getItem(LS_SHOP_PLAN);
+    if (!raw) return;
+    const next = JSON.parse(raw);
+    if (next && Array.isArray(next.shops)) shopPlan = Object.assign({ version: 1, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next);
+  } catch (e) {}
+}
+
+function rebuildShopPlan(opts) {
+  opts = opts || {};
+  enrichCraftFromHubSupply();
+  const max = Number(opts.maxPerShop) || SHOP_MAX_PRODUCTS;
+  const shops = groupItemsIntoShopsByCraft(parsedItems, max);
+  // Persist shop assignment onto items for export stability.
+  parsedItems.forEach((it) => {
+    delete it.shop_id;
+    delete it.shop_name;
+    delete it.shop_name_en;
+  });
+  shops.forEach((shop) => {
+    shop.itemIndexes.forEach((idx) => {
+      const it = parsedItems[idx];
+      if (!it) return;
+      it.craft = shop.craft;
+      it.shop_id = shop.id;
+      it.shop_name = shop.nameZh;
+      it.shop_name_en = shop.nameEn;
+    });
+  });
+  shopPlan = {
+    version: 1,
+    maxPerShop: max,
+    builtAt: new Date().toISOString(),
+    shops: shops.map(({ itemIndexes, ...rest }) => rest),
+  };
+  saveShopPlan();
+  try { saveItems(true); } catch (e) {}
+  return shopPlan;
+}
+
+/** Pull craft from Hub supply localStorage when Catalog items lack it. */
+function enrichCraftFromHubSupply() {
+  let supply = [];
+  try {
+    const raw = localStorage.getItem('csh-static-hub-v1');
+    if (!raw) return 0;
+    const state = JSON.parse(raw);
+    supply = Array.isArray(state.supply) ? state.supply : [];
+  } catch (e) {
+    return 0;
+  }
+  if (!supply.length) return 0;
+  const byHub = new Map();
+  const byLink = new Map();
+  supply.forEach((p) => {
+    const craft = normalizeCraftName(p.craft);
+    const hubId = String(p.product_id || p.id || '').trim();
+    const link = String(p.link1688 || p.product_url || '').trim().toLowerCase();
+    if (hubId) byHub.set(hubId, craft);
+    if (link) byLink.set(link, craft);
+  });
+  let n = 0;
+  parsedItems.forEach((it) => {
+    if (it.craft && normalizeCraftName(it.craft) !== '未标注工艺') return;
+    const hubId = String(it.hub_product_id || '').trim();
+    const link = String(it.link1688 || '').trim().toLowerCase();
+    const craft = (hubId && byHub.get(hubId)) || (link && byLink.get(link)) || '';
+    if (craft && craft !== '未标注工艺') {
+      it.craft = craft;
+      n += 1;
+    } else if (!it.craft) {
+      it.craft = '未标注工艺';
+    }
+  });
+  return n;
+}
+
+function getShopById(id) {
+  return (shopPlan.shops || []).find((s) => s.id === id) || null;
+}
+
+function itemsForShop(shop) {
+  if (!shop) return [];
+  if (Array.isArray(shop.itemIndexes) && shop.itemIndexes.length) {
+    return shop.itemIndexes.map((i) => parsedItems[i]).filter(Boolean);
+  }
+  const set = new Set(shop.itemSeqs || []);
+  return parsedItems.filter((it, idx) => {
+    const key = it._seq != null ? it._seq : `idx:${idx}`;
+    return set.has(key) || it.shop_id === shop.id;
+  });
+}
+
+function setCatalogViewMode(mode) {
+  catalogViewMode = mode === 'shops' ? 'shops' : 'category';
+  const label = $cpro('sidebarModeLabel');
+  const catList = $cpro('categoryList');
+  const shopList = $cpro('shopPlanList');
+  const editBtn = $cpro('catEditBtn');
+  if (label) label.textContent = catalogViewMode === 'shops' ? '🏪 Etsy 店铺规划' : '📁 产品类目';
+  if (catList) catList.style.display = catalogViewMode === 'shops' ? 'none' : '';
+  if (shopList) shopList.style.display = catalogViewMode === 'shops' ? '' : 'none';
+  if (editBtn) editBtn.style.display = catalogViewMode === 'shops' ? 'none' : '';
+  if (catalogViewMode === 'shops') {
+    if (!shopPlan.shops.length) rebuildShopPlan();
+    renderShopPlanList();
+  } else {
+    renderCategories();
+  }
+  renderPages();
+  try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
+}
+
+function planEtsyShops() {
+  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  const plan = rebuildShopPlan({ maxPerShop: SHOP_MAX_PRODUCTS });
+  currentShopId = 'all';
+  setCatalogViewMode('shops');
+  const paste = $cpro('pasteZone');
+  const preview = $cpro('preview');
+  if (paste) paste.style.display = 'none';
+  if (preview) preview.style.display = 'block';
+  toast(`已按工艺拆成 ${plan.shops.length} 个 Etsy 店铺（每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
+}
+
+function switchShop(id) {
+  currentShopId = id || 'all';
+  renderShopPlanList();
+  renderPages();
+  try { $cpro('sidebar').classList.remove('open'); $cpro('drawerMask').classList.remove('show'); } catch (e) {}
+}
+
+function renderShopPlanList() {
+  const host = $cpro('shopPlanList');
+  const totalEl = $cpro('totalCount');
+  if (!host) return;
+  const shops = shopPlan.shops || [];
+  const total = shops.reduce((n, s) => n + (s.count || 0), 0);
+  if (totalEl) totalEl.textContent = `${shops.length} 店 · ${total} 款`;
+
+  let html = `<button type="button" class="shop-plan-item ${currentShopId === 'all' ? 'active' : ''}" onclick="switchShop('all')">
+    <strong>全部店铺预览</strong>
+    <span>${shops.length} 店</span>
+  </button>`;
+  html += shops.map((s) => `<button type="button" class="shop-plan-item ${currentShopId === s.id ? 'active' : ''}" onclick="switchShop(${A(s.id)})">
+    <div class="shop-plan-item-main">
+      <strong>${esc(s.nameEn)}</strong>
+      <span class="shop-plan-zh">${esc(s.nameZh)}</span>
+    </div>
+    <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
+  </button>`).join('');
+  html += `<div class="shop-plan-hint">规则：同工艺进同一店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 导出 PDF 时每店先封面再产品页。</div>
+  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按工艺规划</button>`;
+  host.innerHTML = html;
+}
+
+function buildShopCoverHtml(shop, opts) {
+  opts = opts || {};
+  const items = opts.items || itemsForShop(shop);
+  const thumbs = items.slice(0, 8).map((it) => {
+    if (!it || !it.src) return `<div class="shop-cover-thumb empty">No img</div>`;
+    return `<div class="shop-cover-thumb"><img src="${esc(it.src)}" loading="lazy" referrerpolicy="no-referrer"></div>`;
+  }).join('');
+  const brand = esc(SETTINGS.compName || 'JURESO');
+  return `<section class="sheet shop-cover">
+    <div class="shop-cover-inner">
+      <p class="shop-cover-brand">${brand} · Etsy Shop Plan</p>
+      <h1 class="shop-cover-title">${esc(shop.nameEn)}</h1>
+      <p class="shop-cover-sub">${esc(shop.nameZh)}</p>
+      <div class="shop-cover-meta">
+        <span>Craft / 工艺：${esc(shop.craft)}</span>
+        <span>${shop.count} listings</span>
+        <span>Cap ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}/shop</span>
+        ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
+      </div>
+      <div class="shop-cover-grid">${thumbs || '<div class="shop-cover-thumb empty">Empty</div>'}</div>
+      <p class="shop-cover-foot">Same-craft assortment · ready for Etsy-style album PDF</p>
+    </div>
+  </section>`;
+}
+
+function buildShopCatalogHtml(shopsOrId, opts) {
+  opts = opts || {};
+  const shops = Array.isArray(shopsOrId)
+    ? shopsOrId
+    : shopsOrId && shopsOrId !== 'all'
+      ? [getShopById(shopsOrId)].filter(Boolean)
+      : (shopPlan.shops || []);
+  if (!shops.length) {
+    return buildPaginatedCatalogHtml([], opts);
+  }
+
+  const { printRows, printCols, perPage } = getPrintLayout();
+  const d = getPrintDensity(printRows);
+  const bg = SETTINGS.bgStyle || 'bg-gray';
+  const zoom = num(SETTINGS.imgZoom, 1);
+  const brand = esc(SETTINGS.compName || 'JURESO');
+  const sections = [];
+
+  shops.forEach((shop) => {
+    const items = itemsForShop(shop);
+    sections.push(buildShopCoverHtml(shop, { items }));
+    for (let i = 0; i < items.length; i += perPage) {
+      const chunk = items.slice(i, i + perPage);
+      const cards = chunk.map((it) => buildCatalogCardHtml(it, { bg })).join('');
+      const pageNo = Math.floor(i / perPage) + 1;
+      const pageTotal = Math.ceil(items.length / perPage) || 1;
+      sections.push(`<section class="sheet">
+        <header class="sheet-head">
+          <strong>${esc(shop.nameEn)}</strong>
+          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.craft)}</span>
+        </header>
+        <div class="catalog-grid">${cards}</div>
+      </section>`);
+    }
+  });
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${brand} — Etsy Shop Catalog</title>
+<style>
+  :root { --img-zoom: ${zoom}; --cols: ${printCols}; --rows: ${printRows}; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #222;
+    font-family: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 210mm; min-height: 297mm; padding: ${d.sheetPad}; page-break-after: always; break-after: page;
+    display: flex; flex-direction: column; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center;
+    margin: ${d.headMargin}; padding: ${d.headPad}; border-bottom: 1px solid #e5e7eb;
+    font-size: ${d.headSize}; color: #64748b; flex: 0 0 auto; line-height: 1.1;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .sheet-head strong { font-size: ${d.headStrong}; color: #111; font-weight: 700; }
+  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr));
+    grid-template-rows: repeat(${printRows}, minmax(0, 1fr)); gap: ${d.gap};
+    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
+  .card { border: 1px solid #ddd; border-radius: 3px; padding: ${d.cardPad}; background: #fff;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    break-inside: avoid; page-break-inside: avoid;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .img-box { height: ${d.imgH}; flex: 0 0 ${d.imgH}; display: flex; align-items: center; justify-content: center;
+    padding: 1px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; }
+  .img-box.bg-white { background: #fff; }
+  .img-box.bg-gray { background: #f5f5f5; }
+  .img-box.bg-blue { background: #e3ecf5; }
+  .img-box.bg-beige { background: #fdfbf7; }
+  .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
+  .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
+  .card h3 { margin: 0 0 2px; font-size: ${d.titleSize}; line-height: 1.2; height: ${d.titleH}; overflow: hidden; font-weight: 600; flex: 0 0 auto; }
+  .price-list { display: flex; flex-direction: column; gap: 0; background: #f9f9f9; padding: ${d.pricePad}; border-radius: 3px; margin-top: auto; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.25; }
+  .price-label { color: #666; }
+  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
+  .price-line.dropship strong { color: #d93025; }
+  .price-line.etsy strong { color: #1976d2; }
+  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }
+  .shop-cover { background: linear-gradient(160deg, #f7f3ee 0%, #ffffff 45%, #eef3f8 100%); }
+  .shop-cover-inner { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 12mm 8mm; }
+  .shop-cover-brand { margin: 0 0 8mm; letter-spacing: 0.18em; text-transform: uppercase; font-size: 11px; color: #7c6a58;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .shop-cover-title { margin: 0; font-size: 34px; line-height: 1.15; color: #1f2937; font-weight: 700; }
+  .shop-cover-sub { margin: 4mm 0 8mm; font-size: 14px; color: #64748b;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .shop-cover-meta { display: flex; flex-wrap: wrap; gap: 3mm; margin-bottom: 10mm;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 11px; color: #475569; }
+  .shop-cover-meta span { border: 1px solid #dbe2ea; background: rgba(255,255,255,.75); padding: 2mm 3mm; border-radius: 999px; }
+  .shop-cover-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; max-width: 170mm; }
+  .shop-cover-thumb { aspect-ratio: 1; background: #fff; border: 1px solid #e5e7eb; border-radius: 4px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; }
+  .shop-cover-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .shop-cover-thumb.empty { color: #94a3b8; font-size: 10px; }
+  .shop-cover-foot { margin-top: 10mm; font-size: 11px; color: #94a3b8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  @page { size: A4 portrait; margin: 0; }
+  @media print {
+    html, body { width: 210mm; height: auto; background: #fff; }
+    .sheet { width: 210mm; height: 297mm; min-height: 297mm; max-height: 297mm; padding: ${d.sheetPad}; margin: 0;
+      overflow: hidden; page-break-inside: avoid; }
+    .catalog-grid { height: ${d.gridH}; }
+  }
+  @media screen {
+    body { background: #e8eaed; padding: 16px; }
+    .sheet { max-width: 210mm; margin: 0 auto 16px; background: #fff;
+      box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+  }
+</style>
+</head>
+<body>
+${sections.join('\n')}
+${opts.autoPrint ? `<script>
+  window.addEventListener('load', function () {
+    setTimeout(function () { window.focus(); window.print(); }, 250);
+  });
+<\/script>` : ''}
+</body>
+</html>`;
+}
+
+function openPrintHtml(html, successMsg) {
+  try {
+    const old = document.getElementById('catalog-print-frame');
+    if (old) old.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'catalog-print-frame';
+    iframe.setAttribute('title', 'Catalog Pro Print');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentDocument || iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+        if (successMsg) toast(successMsg, 'ok', 3500);
+      } catch (err) {
+        console.error(err);
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Shop_Catalog_${new Date().toISOString().slice(0, 10)}.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        toast('已下载店铺画册，请打开后打印/导出 PDF', 'warn', 5000);
+      }
+    }, 350);
+    return true;
+  } catch (err) {
+    console.error(err);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Shop_Catalog_${new Date().toISOString().slice(0, 10)}.html`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('已下载店铺画册 HTML', 'ok', 4000);
+    return false;
+  }
+}
+
+function exportShopCatalog() {
+  if (!parsedItems.length) return toast('请先导入数据', 'warn');
+  if (!shopPlan.shops.length) rebuildShopPlan();
+  const target = currentShopId && currentShopId !== 'all' ? currentShopId : 'all';
+  const shops = target === 'all' ? shopPlan.shops : [getShopById(target)].filter(Boolean);
+  if (!shops.length) return toast('请先点击「店铺规划」', 'warn');
+  const html = buildShopCatalogHtml(shops, { autoPrint: false });
+  openPrintHtml(html, `店铺画册打印（${shops.length} 店，含封面页）`);
+}
 
 /** 安全图片 URL：只允许 http/https/data:image */
 function safeSrc(src) {
@@ -1049,7 +1506,8 @@ function detectColumns(headers) {
     link1688Idx: find(/宝贝链接|1688链接|采购链接|货源链接|商品链接|详情链接|Product\s*URL|URL|链接/i),
     weightIdx: find(/重量|毛重|净重|Weight/i),
     volumeIdx: find(/体积|容量|Volume/i),
-    sizeIdx: find(/尺寸|规格|Size|Dimension/i)
+    sizeIdx: find(/尺寸|规格|Size|Dimension/i),
+    craftIdx: find(/工艺|制作工艺|Craft|Technique|Process/i),
   };
 }
 
@@ -1103,6 +1561,7 @@ function buildItem(row, cols, fallbackCat, meta) {
   // 无尺寸但有重量 → 粗估体积（按常见密度 ~0.3 g/cm³ 的泡货估算）
   if (!volumeCm3 && weightKg > 0) volumeCm3 = Math.max(50, weightKg * 1000 / 0.3);
 
+  const craftRaw = cols.craftIdx !== -1 ? String(row[cols.craftIdx] ?? '').trim() : '';
   return {
     title,
     categoryL1: l1, categoryL2: l2,
@@ -1112,6 +1571,7 @@ function buildItem(row, cols, fallbackCat, meta) {
     weightKg, dimsCm, volumeCm3,
     customPrices: {},
     desc: '',
+    craft: normalizeCraftName(craftRaw),
     _seq: meta.seq
   };
 }
@@ -1258,6 +1718,36 @@ async function parseExcelFile(file) {
 
 function fmt(n) { return (Math.round((num(n) + Number.EPSILON) * 100) / 100).toFixed(2); }
 
+function renderItemCardHtml(item, idx, bg) {
+  const p = calcPricing(item, APP_CFG);
+  let badge = '';
+  if (p.rawPrice > 0) {
+    if (p.isLoss) badge = `<span class="badge loss">亏损</span>`;
+    else if (p.myMarginPct < 8) badge = `<span class="badge thin">薄利</span>`;
+  }
+  const imgHtml = (!item.src)
+    ? `<div class="no-img">暂无图片</div>`
+    : `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
+  const craft = craftOfItem(item);
+  return `
+        <div class="card" onclick="openModal(${idx})">
+          <div class="delete-btn" onclick="deleteItem(event, ${idx})">×</div>
+          ${badge}
+          <div class="img-box ${bg}">${imgHtml}</div>
+          <h3>${esc(item.title) || '&nbsp;'}</h3>
+          <div class="card-craft">${esc(craft)}${item.shop_name_en ? ` · ${esc(item.shop_name_en)}` : ''}</div>
+          <div class="price-list">
+            <div class="price-line dropship"><span class="price-label">Dropship</span><strong>$${fmt(p.drop)}</strong></div>
+            <div class="price-line etsy"><span class="price-label">Etsy Retail</span><strong>$${fmt(p.retail)}</strong></div>
+            <div class="price-line msrp"><span class="price-label">MSRP</span><strong>$${fmt(p.msrp)}</strong></div>
+          </div>
+          <div class="card-profit">
+            <span class="lbl">我的净利</span>
+            <span class="amt ${p.myProfit >= 0 ? 'pos' : 'neg'}">$${fmt(p.myProfit)}</span>
+          </div>
+        </div>`;
+}
+
 function renderPages() {
   const bg = SETTINGS.bgStyle || 'bg-gray';
   const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
@@ -1268,16 +1758,62 @@ function renderPages() {
   printCols = Math.min(Math.max(printCols, 1), 6);
 
   const previewEl = $cpro('preview');
+  if (!previewEl) return;
   previewEl.style.setProperty('--cols', printCols);
 
   const PER_PAGE = printRows * printCols;
+
+  // Shop-plan preview: cover + paginated cards per shop.
+  if (catalogViewMode === 'shops') {
+    if (!shopPlan.shops.length) rebuildShopPlan();
+    const shops = currentShopId === 'all'
+      ? shopPlan.shops
+      : [getShopById(currentShopId)].filter(Boolean);
+    let html = '';
+    if (!shops.length) {
+      html = `<div class="page"><div style="text-align:center;padding:50px;color:#888;">还没有店铺规划，请点「店铺规划」</div></div>`;
+    } else {
+      shops.forEach((shop) => {
+        let pairs = shop.itemIndexes
+          ? shop.itemIndexes.map((idx) => ({ item: parsedItems[idx], idx })).filter((x) => x.item)
+          : itemsForShop(shop).map((item) => ({ item, idx: parsedItems.indexOf(item) }));
+        if (search) {
+          pairs = pairs.filter(({ item }) => {
+            const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft, item.shop_name_en, item.shop_name]
+              .join(' ').toLowerCase();
+            return hay.includes(search);
+          });
+        }
+        html += `<div class="page shop-cover-page">
+          <div class="shop-cover-screen">
+            <p class="shop-cover-brand">${esc(SETTINGS.compName || 'JURESO')} · Etsy Shop Plan</p>
+            <h2 class="shop-cover-title">${esc(shop.nameEn)}</h2>
+            <p class="shop-cover-sub">${esc(shop.nameZh)} · ${pairs.length} listings · craft ${esc(shop.craft)}</p>
+            <div class="shop-cover-thumbs">${pairs.slice(0, 8).map(({ item }) => (
+              item.src
+                ? `<div class="shop-cover-thumb"><img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer"></div>`
+                : `<div class="shop-cover-thumb empty"></div>`
+            )).join('')}</div>
+          </div>
+        </div>`;
+        for (let i = 0; i < pairs.length; i += PER_PAGE) {
+          const chunk = pairs.slice(i, i + PER_PAGE);
+          html += `<div class="page"><div class="shop-page-head"><strong>${esc(shop.nameEn)}</strong><span>${i + 1}-${Math.min(i + PER_PAGE, pairs.length)} / ${pairs.length}</span></div><div class="catalog-grid">`;
+          chunk.forEach(({ item, idx }) => { html += renderItemCardHtml(item, idx, bg); });
+          html += `</div></div>`;
+        }
+      });
+    }
+    previewEl.innerHTML = html;
+    return;
+  }
 
   const filtered = [];
   parsedItems.forEach((item, idx) => {
     if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
     if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
     if (search) {
-      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc].join(' ').toLowerCase();
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft].join(' ').toLowerCase();
       if (!hay.includes(search)) return;
     }
     filtered.push({ item, idx });
@@ -1292,36 +1828,7 @@ function renderPages() {
     for (let i = 0; i < filtered.length; i += PER_PAGE) {
       const chunk = filtered.slice(i, i + PER_PAGE);
       html += `<div class="page"><div class="catalog-grid">`;
-      chunk.forEach(({ item, idx }) => {
-        const p = calcPricing(item, APP_CFG);
-
-        let badge = '';
-        if (p.rawPrice > 0) {
-          if (p.isLoss) badge = `<span class="badge loss">亏损</span>`;
-          else if (p.myMarginPct < 8) badge = `<span class="badge thin">薄利</span>`;
-        }
-
-        const imgHtml = (!item.src)
-          ? `<div class="no-img">暂无图片</div>`
-          : `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<div class=&quot;no-img&quot;>图片失效</div>'">`;
-
-        html += `
-        <div class="card" onclick="openModal(${idx})">
-          <div class="delete-btn" onclick="deleteItem(event, ${idx})">×</div>
-          ${badge}
-          <div class="img-box ${bg}">${imgHtml}</div>
-          <h3>${esc(item.title) || '&nbsp;'}</h3>
-          <div class="price-list">
-            <div class="price-line dropship"><span class="price-label">Dropship</span><strong>$${fmt(p.drop)}</strong></div>
-            <div class="price-line etsy"><span class="price-label">Etsy Retail</span><strong>$${fmt(p.retail)}</strong></div>
-            <div class="price-line msrp"><span class="price-label">MSRP</span><strong>$${fmt(p.msrp)}</strong></div>
-          </div>
-          <div class="card-profit">
-            <span class="lbl">我的净利</span>
-            <span class="amt ${p.myProfit >= 0 ? 'pos' : 'neg'}">$${fmt(p.myProfit)}</span>
-          </div>
-        </div>`;
-      });
+      chunk.forEach(({ item, idx }) => { html += renderItemCardHtml(item, idx, bg); });
       html += `</div></div>`;
     }
   }
@@ -1848,13 +2355,18 @@ function saveAsHTML() {
 function printCatalog() {
   if (!parsedItems.length) return toast('请先导入数据', 'warn');
 
+  // In shop view, print the Etsy shop album (covers + grids).
+  if (catalogViewMode === 'shops') {
+    return exportShopCatalog();
+  }
+
   const filtered = [];
   const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
   parsedItems.forEach((item) => {
     if (currentCategory !== 'All' && item.categoryL1 !== currentCategory) return;
     if (currentSubCategory !== 'All' && item.categoryL2 !== currentSubCategory) return;
     if (search) {
-      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc].join(' ').toLowerCase();
+      const hay = [item.title, item.categoryL1, item.categoryL2, item.desc, item.craft].join(' ').toLowerCase();
       if (!hay.includes(search)) return;
     }
     filtered.push(item);
@@ -1917,8 +2429,12 @@ function hardReset() {
   pushUndo('清空数据');
   parsedItems = [];
   localStorage.removeItem(LS_ITEMS);
+  shopPlan = { version: 1, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
+  try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
-  renderCategories();
+  currentShopId = 'all';
+  catalogViewMode = 'category';
+  setCatalogViewMode('category');
   $cpro('preview').style.display = 'none';
   $cpro('pasteZone').style.display = 'block';
   toast('已清空，可按 Ctrl+Z 撤销', 'ok');
@@ -1928,6 +2444,7 @@ function hardReset() {
 function boot() {
   loadSettings();
   loadState();
+  loadShopPlan();
   renderConfigPanel();
 
   if (parsedItems.length) {
@@ -2181,6 +2698,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
         volumeCm3,
         customPrices: {},
         desc: String(p.tags || "").trim(),
+        craft: normalizeCraftName(p.craft || p.工艺 || ""),
         _seq: ++seq,
         hub_product_id: hubId,
       };
@@ -2263,6 +2781,15 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     printCatalog,
     buildPaginatedCatalogHtml,
     buildCatalogCardHtml,
+    buildShopCatalogHtml,
+    buildShopCoverHtml,
+    exportShopCatalog,
+    planEtsyShops,
+    setCatalogViewMode,
+    switchShop,
+    rebuildShopPlan,
+    groupItemsIntoShopsByCraft,
+    normalizeCraftName,
     getPrintLayout,
     pushUndo,
     renameMainCategory,
