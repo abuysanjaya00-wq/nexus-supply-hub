@@ -355,17 +355,27 @@ function normalizeCategoryLabel(raw, fallback) {
 /** Normalize supplier / supply-chain labels used for Etsy shop grouping. */
 function normalizeSupplierName(raw) {
   const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
-  if (!s || s === '-' || s === '—' || /未标注|未知|未填|null|undefined/i.test(s)) return '未标注供应链';
-  return s.slice(0, 64);
+  // Exact placeholders only — do NOT substring-match (e.g. 未知数 / 未填写价).
+  if (
+    !s
+    || s === '-'
+    || s === '—'
+    || /^(未标注(供应链|供应商|工艺)?|未知(供应商|供应链)?|未填(店铺|供应商|供应链)?|null|undefined)$/i.test(s)
+  ) {
+    return '未标注供应链';
+  }
+  return s.slice(0, 80);
 }
 
 /** Basename of an imported spreadsheet → supplier label (one file = one supplier). */
 function supplierFromImportFileName(fileName) {
-  const base = String(fileName || '')
+  let base = String(fileName || '')
     .replace(/^.*[\\/]/, '')
     .replace(/\.(xlsx?|csv|tsv|txt|json)$/i, '')
-    .replace(/[_\-]+/g, ' ')
     .trim();
+  // Decode common download suffixes: "厂名 (1).xlsx" / "厂名(2)"
+  base = base.replace(/\s*\(\d+\)\s*$/g, '').trim();
+  base = base.replace(/[_\s]+/g, ' ').trim();
   return normalizeSupplierName(base);
 }
 
@@ -377,6 +387,7 @@ function applySupplierFromImportFile(items, fileName) {
     const it = items[i];
     if (!it) continue;
     if (srcName) it.source_file = srcName;
+    // File name is the supplier source of truth for spreadsheet imports.
     if (label && label !== '未标注供应链') {
       it.supplier = label;
       it.supplier_name = label;
@@ -384,6 +395,20 @@ function applySupplierFromImportFile(items, fileName) {
     }
   }
   return label;
+}
+
+/** If supplier is blank but we still have the import file name, restore it. */
+function backfillSupplierFromSourceFile(items) {
+  const list = Array.isArray(items) ? items : parsedItems;
+  let n = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const it = list[i];
+    if (!it || !it.source_file) continue;
+    if (supplierOfItem(it) !== '未标注供应链') continue;
+    applySupplierFromImportFile([it], it.source_file);
+    if (supplierOfItem(it) !== '未标注供应链') n += 1;
+  }
+  return n;
 }
 
 function supplierOfItem(it) {
@@ -1969,7 +1994,9 @@ function loadState() {
   // 商品
   try {
     const s = localStorage.getItem(LS_ITEMS);
-    if (s) { parsedItems = JSON.parse(s) || []; normalizeItemCategories(); } try { enrichSupplierFromHubSupply(); } catch (e) {}
+    if (s) { parsedItems = JSON.parse(s) || []; normalizeItemCategories(); }
+    try { enrichSupplierFromHubSupply(); } catch (e) {}
+    try { backfillSupplierFromSourceFile(parsedItems); } catch (e) {}
   } catch (e) { parsedItems = []; }
 }
 
@@ -2734,17 +2761,38 @@ function fingerprint(it) {
 }
 
 function dedupeAndAppend(newItems) {
-  const seen = new Set(parsedItems.map(fingerprint));
-  let added = 0, skipped = 0;
+  const byFp = new Map();
+  parsedItems.forEach((it, idx) => { byFp.set(fingerprint(it), idx); });
+  let added = 0;
+  let skipped = 0;
+  let updated = 0;
   for (let i = 0; i < newItems.length; i += 1) {
     const it = newItems[i];
     const fp = fingerprint(it);
-    if (seen.has(fp)) { skipped += 1; continue; }
-    seen.add(fp);
+    const existingIdx = byFp.get(fp);
+    if (existingIdx != null) {
+      const cur = parsedItems[existingIdx];
+      let changed = false;
+      if (it.source_file && cur.source_file !== it.source_file) {
+        cur.source_file = it.source_file;
+        changed = true;
+      }
+      const newSup = supplierOfItem(it);
+      if (newSup && newSup !== '未标注供应链' && supplierOfItem(cur) !== newSup) {
+        cur.supplier = newSup;
+        cur.supplier_name = newSup;
+        cur.shop = newSup;
+        changed = true;
+      }
+      if (changed) updated += 1;
+      else skipped += 1;
+      continue;
+    }
+    byFp.set(fp, parsedItems.length);
     parsedItems.push(it);
     added += 1;
   }
-  return { added, skipped };
+  return { added, skipped, updated };
 }
 
 /* ---------- 粘贴解析 ---------- */
@@ -2931,7 +2979,9 @@ function renderEtsyListingCardHtml(item, idx, ord) {
       <button type="button" class="etsy-listing-del" onclick="deleteItem(event, ${idx})" aria-label="Delete">×</button>
     </div>
     <h3 class="etsy-listing-title">${esc(item.title) || 'Untitled'}</h3>
-    ${supplierLabel(item) ? `<div class="etsy-listing-supplier">🏪 ${esc(supplierLabel(item))}</div>` : ''}
+    ${supplierLabel(item)
+      ? `<div class="etsy-listing-supplier" title="供应商（来自导入文件名）" onclick="event.stopPropagation();filterBySupplier(${A(supplierLabel(item))})">🏪 ${esc(supplierLabel(item))}</div>`
+      : `<div class="etsy-listing-supplier is-empty">🏪 未标注供应商</div>`}
     <div class="etsy-listing-price">
       <span class="etsy-sale">$${fmt(sale)}</span>
       ${was ? `<span class="etsy-was">$${fmt(was)}</span>` : ''}
@@ -3902,12 +3952,18 @@ $cpro('excelInput').addEventListener('change', async function (e) {
 
   let doneFiles = 0;
   const failed = [];
+  const supplierNames = [];
   const parts = await mapPool(files, 2, async (file) => {
     try {
       const items = await parseExcelFile(file);
+      // Force supplier = spreadsheet file basename (even if sheet has a shop column).
+      const label = applySupplierFromImportFile(items, file.name);
+      if (label && label !== '未标注供应链' && supplierNames.indexOf(label) === -1) {
+        supplierNames.push(label);
+      }
       doneFiles += 1;
       loadingText.textContent = `正在解析 (${doneFiles}/${files.length})`;
-      subText.textContent = file.name;
+      subText.textContent = `${file.name} → 供应商 ${label}`;
       return items;
     } catch (err) {
       console.error(err);
@@ -3925,19 +3981,20 @@ $cpro('excelInput').addEventListener('change', async function (e) {
 
   pushUndo('导入 Excel');
   const beforeLen = parsedItems.length;
-  const { added, skipped } = dedupeAndAppend(all);
+  const { added, skipped, updated } = dedupeAndAppend(all);
   const fresh = parsedItems.slice(beforeLen);
+  // Re-import of the same SKUs also updates supplier — include those for scan/translate skip is fine.
   $cpro('pasteZone').style.display = 'none';
   $cpro('preview').style.display = 'block';
   saveItems(true);
   renderCategories(); renderPages();
 
   let msg = `导入 ${added} 件`;
+  if (updated) msg += `，回填供应商 ${updated} 件`;
   if (skipped) msg += `，跳过重复 ${skipped} 件`;
-  if (files.length > 1) msg += `，按 ${files.length} 个文件名分供应商`;
-  else if (files.length === 1) msg += `，供应商=${supplierFromImportFileName(files[0].name)}`;
+  if (supplierNames.length) msg += ` · 供应商：${supplierNames.slice(0, 5).join('、')}${supplierNames.length > 5 ? '…' : ''}`;
   if (failed.length) msg += `；${failed.length} 个文件解析失败`;
-  toast(msg, failed.length ? 'warn' : 'ok', 4000);
+  toast(msg, failed.length ? 'warn' : 'ok', 5000);
 
   autoTranslateItems(fresh);
   autoScanChineseTextImages(fresh);
@@ -4084,6 +4141,13 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
       if (p.weight) weightKg = parseWeight(p.weight);
       const volumeCm3 = weightKg > 0 ? Math.max(50, (weightKg * 1000) / 0.3) : 0;
 
+      let supplierRaw = p.shop || p.supplier_name || p.supplier || p.vendor || "";
+      const importSource = String(p.import_source || "").trim();
+      // Hub single-file imports label provenance as `文件:basename`.
+      if (!String(supplierRaw || "").trim() && /^文件:/.test(importSource)) {
+        supplierRaw = importSource.replace(/^文件:/, "");
+      }
+      const supplier = normalizeSupplierName(supplierRaw);
       const it = {
         title,
         categoryL1: l1,
@@ -4097,7 +4161,10 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
         customPrices: {},
         desc: String(p.tags || "").trim(),
         craft: normalizeCraftName(p.craft || p.工艺 || ""),
-        supplier: normalizeSupplierName(p.shop || p.supplier_name || p.supplier || p.vendor || ""),
+        supplier,
+        supplier_name: supplier !== "未标注供应链" ? supplier : "",
+        shop: supplier !== "未标注供应链" ? supplier : "",
+        source_file: importSource.replace(/^文件:/, "") || p.source_file || "",
         _seq: ++seq,
         hub_product_id: hubId,
       };
@@ -4206,6 +4273,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     normalizeSupplierName,
     supplierFromImportFileName,
     applySupplierFromImportFile,
+    backfillSupplierFromSourceFile,
     supplierToShopEnglish,
     categoryToShopEnglish,
     normalizeCraftName,
