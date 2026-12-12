@@ -219,6 +219,12 @@
     display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;
   }
   #catalog-pro-root .ship-tier-actions .fx-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+  #catalog-pro-root .supplier-shop-plan-panel {
+    margin: 0 0 14px; padding: 12px 14px; border: 1px solid #bbf7d0; border-radius: 10px;
+    background: #f0fdf4; color: #14532d;
+  }
+  #catalog-pro-root .supplier-shop-plan-panel .supplier-bulk-weight-title { color: #166534; }
+  #catalog-pro-root .supplier-shop-plan-panel .supplier-bulk-weight-hint { color: #15803d; opacity: 0.95; }
   #catalog-pro-root .supplier-bulk-weight {
     margin: 0 0 14px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 10px;
     background: #eff6ff; color: #1e3a8a;

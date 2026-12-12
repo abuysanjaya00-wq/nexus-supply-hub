@@ -380,7 +380,7 @@ let currentShopId = 'all';
 let currentSupplier = 'all';
 /** Supplier directory rail: collapsed by default; expand to browse supply chains. */
 let supplierDirExpanded = false;
-let shopPlan = { version: 5, maxPerShop: 200, builtAt: '', shops: [] };
+let shopPlan = { version: 5, maxPerShop: 200, groupBy: 'theme', builtAt: '', shops: [] };
 /** v12: title theme + material split (no fabric/metal mix in one shop). */
 const LS_SHOP_PLAN = 'b2b_shop_plan_v12';
 /** Hard cap: every Etsy shop holds at most 200 listings. */
@@ -991,9 +991,80 @@ function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
   return shops;
 }
 
-/** @deprecated alias — prefer title-theme grouping */
+/**
+ * Split catalog into Etsy shops by supply-chain / factory name.
+ * Same supplier → same shop family; auto-split every SHOP_MAX_PRODUCTS (200).
+ */
 function groupItemsIntoShopsBySupplier(items, maxPerShop) {
-  return groupItemsIntoShopsByTitleTheme(items, maxPerShop);
+  const max = Math.min(SHOP_MAX_PRODUCTS, Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS));
+  const groups = new Map();
+  (items || []).forEach((it, idx) => {
+    let s = '';
+    try { s = supplierOfItem(it); } catch (e) { s = ''; }
+    if (!s || s === '未标注供应链' || isJunkSupplierLabel(s)) s = '未标注供应链';
+    if (!groups.has(s)) groups.set(s, []);
+    groups.get(s).push({ it, idx });
+  });
+
+  const keys = [...groups.keys()].sort((a, b) => {
+    if (a === '未标注供应链') return 1;
+    if (b === '未标注供应链') return -1;
+    return groups.get(b).length - groups.get(a).length
+      || a.localeCompare(b, 'zh');
+  });
+
+  const shops = [];
+  keys.forEach((supplierName) => {
+    const raw = groups.get(supplierName) || [];
+    const list = raw.slice().sort((a, b) => {
+      const ca = `${a.it.categoryL1 || ''}|${a.it.categoryL2 || ''}`;
+      const cb = `${b.it.categoryL1 || ''}|${b.it.categoryL2 || ''}`;
+      const cCmp = ca.localeCompare(cb, 'zh');
+      if (cCmp) return cCmp;
+      const ta = String(a.it.title || '');
+      const tb = String(b.it.title || '');
+      const tCmp = ta.localeCompare(tb, 'zh');
+      if (tCmp) return tCmp;
+      return num(a.it._seq, a.idx) - num(b.it._seq, b.idx);
+    });
+    const parts = Math.max(1, Math.ceil(list.length / max));
+    const shortZh = supplierName === '未标注供应链'
+      ? '未标注供应商'
+      : (shortSupplierLabel(supplierName) || supplierName);
+    const enBase = supplierName === '未标注供应链'
+      ? 'Unsorted Supply'
+      : supplierToShopEnglish(shortZh);
+    for (let p = 0; p < parts; p += 1) {
+      const slice = list.slice(p * max, (p + 1) * max);
+      const part = p + 1;
+      const nameEn = parts > 1 ? `${enBase} ${part}` : enBase;
+      const nameZh = parts > 1 ? `${shortZh} · ${part}/${parts}` : shortZh;
+      const themeHint = inferShopThemeFromTitle(slice[0] && slice[0].it && slice[0].it.title);
+      shops.push({
+        id: shopSlug(`supplier-${supplierName}`, part),
+        themeKey: `supplier__${supplierName}`,
+        themeZh: shortZh,
+        themeEn: enBase,
+        materialKey: themeHint.materialKey || 'mixed',
+        materialZh: themeHint.materialZh || '',
+        materialEn: themeHint.materialEn || '',
+        supplier: supplierName === '未标注供应链' ? '' : supplierName,
+        categoryKey: `supplier__${supplierName}`,
+        categoryL1: shortZh,
+        categoryL2: shortZh,
+        craft: shortZh,
+        groupBy: 'supplier',
+        part,
+        parts,
+        nameEn,
+        nameZh,
+        count: slice.length,
+        itemSeqs: slice.map(({ it, idx }) => (it._seq != null ? it._seq : `idx:${idx}`)),
+        itemIndexes: slice.map(({ idx }) => idx),
+      });
+    }
+  });
+  return shops;
 }
 
 /** @deprecated alias */
@@ -1021,7 +1092,14 @@ function loadShopPlan() {
     if (!raw) return;
     const next = JSON.parse(raw);
     if (next && Array.isArray(next.shops)) {
-      shopPlan = Object.assign({ version: 5, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] }, next, { maxPerShop: SHOP_MAX_PRODUCTS });
+      shopPlan = Object.assign(
+        { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, groupBy: 'theme', builtAt: '', shops: [] },
+        next,
+        { maxPerShop: SHOP_MAX_PRODUCTS },
+      );
+      if (shopPlan.groupBy !== 'supplier' && shopPlan.groupBy !== 'theme') {
+        shopPlan.groupBy = 'theme';
+      }
     }
   } catch (e) {}
 }
@@ -1046,7 +1124,10 @@ function rebuildShopPlan(opts) {
   enrichCraftFromHubSupply();
   enrichSupplierFromHubSupply();
   normalizeItemCategories();
-  // Analyze each title into product niche + material before grouping shops.
+  const groupBy = opts.groupBy === 'supplier'
+    ? 'supplier'
+    : (opts.groupBy === 'theme' ? 'theme' : (shopPlan.groupBy === 'supplier' ? 'supplier' : 'theme'));
+  // Analyze each title into product niche + material (used by theme mode / cover labels).
   parsedItems.forEach((it) => {
     const theme = inferShopThemeFromTitle(it && it.title);
     it.shop_theme_key = theme.key;
@@ -1059,7 +1140,9 @@ function rebuildShopPlan(opts) {
     it.shop_material_en = theme.materialEn || '';
   });
   const max = SHOP_MAX_PRODUCTS; // fixed 200 / shop
-  let shops = groupItemsIntoShopsByTitleTheme(parsedItems, max);
+  let shops = groupBy === 'supplier'
+    ? groupItemsIntoShopsBySupplier(parsedItems, max)
+    : groupItemsIntoShopsByTitleTheme(parsedItems, max);
   // Safety: never persist a shop over the hard cap.
   shops = shops.map((shop) => {
     const idxs = (shop.itemIndexes || []).slice(0, max);
@@ -1070,6 +1153,7 @@ function rebuildShopPlan(opts) {
         return it && it._seq != null ? it._seq : `idx:${idx}`;
       }),
       count: idxs.length,
+      groupBy,
     });
   }).filter((s) => s.count > 0);
 
@@ -1097,6 +1181,7 @@ function rebuildShopPlan(opts) {
   shopPlan = {
     version: 5,
     maxPerShop: max,
+    groupBy,
     builtAt: new Date().toISOString(),
     // Keep itemIndexes so render/PDF can enforce the 200 cap reliably.
     shops: shops.map((shop) => Object.assign({}, shop, {
@@ -1229,7 +1314,9 @@ function setCatalogViewMode(mode) {
   if (supplierList) supplierList.style.display = catalogViewMode === 'suppliers' ? '' : 'none';
   if (editBtn) editBtn.style.display = catalogViewMode === 'category' ? '' : 'none';
   if (catalogViewMode === 'shops') {
-    if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) rebuildShopPlan();
+    if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) {
+      rebuildShopPlan({ groupBy: shopPlan.groupBy === 'supplier' ? 'supplier' : 'theme' });
+    }
     renderShopPlanList();
   } else if (catalogViewMode === 'suppliers') {
     try { scrubJunkImportLabels(parsedItems); } catch (e) {}
@@ -1411,6 +1498,8 @@ function renderSupplierDirectory() {
     </span>
   </button>`;
 
+  html += `<button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()" title="按供应商拆店，每店最多 ${SHOP_MAX_PRODUCTS} 款">按供应商规划店铺（${SHOP_MAX_PRODUCTS}/店）</button>`;
+
   if (!supplierDirExpanded) {
     host.innerHTML = html;
     if (totalEl) totalEl.textContent = `${rows.length} 家 · ${total} 款`;
@@ -1440,14 +1529,14 @@ function renderSupplierDirectory() {
       <span class="shop-plan-name"><strong>未标注供应商</strong><small>${unlabeled} 款</small></span>
     </button>`;
   }
+  html += `<div class="shop-plan-hint">供应商店铺规划：同一供应链不混店，超过 <strong>${SHOP_MAX_PRODUCTS}</strong> 款自动拆店。</div>
+  <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()">按供应商规划店铺（${SHOP_MAX_PRODUCTS}/店）</button>`;
   html += `</div>`;
   host.innerHTML = html;
   if (totalEl) totalEl.textContent = `${rows.length} 家 · ${total} 款`;
 }
 
-function planEtsyShops() {
-  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
-  // Drop any stale oversized plan before rebuilding.
+function clearShopPlanStorage() {
   try {
     localStorage.removeItem(LS_SHOP_PLAN);
     localStorage.removeItem('b2b_shop_plan_v11');
@@ -1457,8 +1546,9 @@ function planEtsyShops() {
     localStorage.removeItem('b2b_shop_plan_v7');
     localStorage.removeItem('b2b_shop_plan_v6');
   } catch (e) {}
-  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
-  const plan = rebuildShopPlan({ maxPerShop: SHOP_MAX_PRODUCTS });
+}
+
+function finishShopPlanAndOpen(plan, toastMsg) {
   const oversized = (plan.shops || []).filter((s) => Number(s.count || 0) > SHOP_MAX_PRODUCTS);
   if (oversized.length) {
     console.error('shop cap failed', oversized);
@@ -1470,8 +1560,53 @@ function planEtsyShops() {
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
+  toast(toastMsg, 'ok', 4500);
+}
+
+function planEtsyShops() {
+  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  clearShopPlanStorage();
+  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, groupBy: 'theme', builtAt: '', shops: [] };
+  const plan = rebuildShopPlan({ maxPerShop: SHOP_MAX_PRODUCTS, groupBy: 'theme' });
   const maxCount = (plan.shops || []).reduce((m, s) => Math.max(m, Number(s.count || 0)), 0);
-  toast(`已拆成 ${plan.shops.length} 个店铺（每店最多 ${SHOP_MAX_PRODUCTS} 款，当前最大 ${maxCount} 款）`, 'ok', 4500);
+  finishShopPlanAndOpen(
+    plan,
+    `已按标题品类拆成 ${plan.shops.length} 个店铺（每店最多 ${SHOP_MAX_PRODUCTS} 款，当前最大 ${maxCount} 款）`,
+  );
+}
+
+/** Preview how many shops a supplier-based plan would create (200 / shop). */
+function estimateSupplierShopSplits(rows, unlabeled) {
+  const max = SHOP_MAX_PRODUCTS;
+  let shops = 0;
+  let suppliers = 0;
+  (rows || []).forEach((r) => {
+    const n = Number(r && r.count) || 0;
+    if (n <= 0) return;
+    suppliers += 1;
+    shops += Math.max(1, Math.ceil(n / max));
+  });
+  if (Number(unlabeled) > 0) {
+    suppliers += 1;
+    shops += Math.max(1, Math.ceil(Number(unlabeled) / max));
+  }
+  return { shops, suppliers };
+}
+
+/** Supplier-section shop plan: one supply chain per shop family, 200 listings max. */
+function planSupplierShops() {
+  if (!parsedItems.length) return toast('请先导入或同步产品到画册', 'warn');
+  try { scrubJunkImportLabels(parsedItems); } catch (e) {}
+  try { enrichSupplierFromHubSupply(); } catch (e) {}
+  clearShopPlanStorage();
+  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, groupBy: 'supplier', builtAt: '', shops: [] };
+  const plan = rebuildShopPlan({ maxPerShop: SHOP_MAX_PRODUCTS, groupBy: 'supplier' });
+  const maxCount = (plan.shops || []).reduce((m, s) => Math.max(m, Number(s.count || 0)), 0);
+  const supplierCount = new Set((plan.shops || []).map((s) => s.supplier || s.themeZh)).size;
+  finishShopPlanAndOpen(
+    plan,
+    `已按供应商拆成 ${plan.shops.length} 个店铺（${supplierCount} 家供应链 · 每店最多 ${SHOP_MAX_PRODUCTS} 款 · 最大 ${maxCount} 款）`,
+  );
 }
 
 function switchShop(id) {
@@ -1500,8 +1635,15 @@ function renderShopPlanList() {
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
   </button>`).join('');
-  html += `<div class="shop-plan-hint">规则：按标题识别品类+材质分店（刺绣布艺与金属项链不混店），并自动设计店名（如 Lumen Necklace Co / 琉光项链馆）；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分。</div>
-  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按标题分析规划</button>`;
+  if (shopPlan.groupBy === 'supplier') {
+    html += `<div class="shop-plan-hint">规则：按<strong>供应商 / 供应链</strong>分店，同厂同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分（店名取厂名简称）。</div>
+    <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()">重新按供应商规划</button>
+    <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()" style="margin-top:6px;">改回按标题品类规划</button>`;
+  } else {
+    html += `<div class="shop-plan-hint">规则：按标题识别品类+材质分店（刺绣布艺与金属项链不混店），并自动设计店名；同品类同店；<strong>每店最多 ${SHOP_MAX_PRODUCTS} 款</strong>，超出自动拆分。</div>
+    <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按标题分析规划</button>
+    <button type="button" class="shop-plan-rebuild" onclick="planSupplierShops()" style="margin-top:6px;">改按供应商规划（${SHOP_MAX_PRODUCTS}/店）</button>`;
+  }
   host.innerHTML = html;
 }
 
@@ -1525,7 +1667,7 @@ function buildShopCoverHtml(shop, opts) {
         ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
       </div>
       <div class="shop-cover-grid">${thumbs || '<div class="shop-cover-thumb empty">Empty</div>'}</div>
-      <p class="shop-cover-foot">Title-analyzed assortment · ready for Etsy-style album PDF</p>
+      <p class="shop-cover-foot">${shopPlan.groupBy === 'supplier' ? 'Supplier-grouped assortment' : 'Title-analyzed assortment'} · ready for Etsy-style album PDF</p>
     </div>
   </section>`;
 }
@@ -3701,7 +3843,9 @@ function renderPages() {
 
   // Shop-plan preview: Etsy-style storefront (header + sidebar cats + listing grid).
   if (catalogViewMode === 'shops') {
-    if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) rebuildShopPlan();
+    if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) {
+      rebuildShopPlan({ groupBy: shopPlan.groupBy === 'supplier' ? 'supplier' : 'theme' });
+    }
     const shops = currentShopId === 'all'
       ? shopPlan.shops.slice(0, 1) // overview: show first shop storefront; pick others from left rail
       : [getShopById(currentShopId)].filter(Boolean);
@@ -3776,6 +3920,14 @@ function renderPages() {
           <button type="button" class="fx-btn" onclick="applyNamedSupplierBulkWeight('__unlabeled__', 'bulkW_unlabeled', false)">统一重量</button>
         </div>`;
       }
+      const shopPreview = estimateSupplierShopSplits(rows, unlabeled);
+      html += `<div class="supplier-shop-plan-panel">
+        <div class="supplier-bulk-weight-title">供应商店铺规划</div>
+        <p class="supplier-bulk-weight-hint">同一供应链不混店；超过 ${SHOP_MAX_PRODUCTS} 款自动拆成多店。预估 <strong>${shopPreview.shops}</strong> 个店铺（${shopPreview.suppliers} 家供应链）。</p>
+        <div class="supplier-bulk-weight-row">
+          <button type="button" class="fx-btn" onclick="planSupplierShops()">按供应商规划店铺（${SHOP_MAX_PRODUCTS}/店）</button>
+        </div>
+      </div>`;
       html += `<div class="supplier-bulk-weight">
         <div class="supplier-bulk-weight-title">按供应商统一修改全部商品重量</div>
         <div class="supplier-bulk-weight-list">${rowsHtml || '<p class="supplier-bulk-weight-hint">暂无供应商</p>'}</div>
@@ -3795,6 +3947,14 @@ function renderPages() {
           <button type="button" class="fx-btn" onclick="applySupplierBulkWeightFromInput('bulkSupplierWeightInput', true)">应用为通道固定计重</button>
         </div>
         <p class="supplier-bulk-weight-hint">默认按单品重量计运费；若选「固定计重」，该供应链全部款共用同一运费重量。</p>
+      </div>`;
+      const parts = Math.max(1, Math.ceil(filtered.length / SHOP_MAX_PRODUCTS));
+      html += `<div class="supplier-shop-plan-panel">
+        <div class="supplier-bulk-weight-title">本供应链店铺规划</div>
+        <p class="supplier-bulk-weight-hint">${filtered.length} 款 → 预估拆成 <strong>${parts}</strong> 店（每店最多 ${SHOP_MAX_PRODUCTS} 款）。规划时仍按全部供应商分店。</p>
+        <div class="supplier-bulk-weight-row">
+          <button type="button" class="fx-btn" onclick="planSupplierShops()">按供应商规划全部店铺</button>
+        </div>
       </div>`;
     }
     if (!filtered.length) {
@@ -4605,7 +4765,7 @@ function hardReset() {
   pushUndo('清空数据');
   parsedItems = [];
   localStorage.removeItem(LS_ITEMS);
-  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
+  shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, groupBy: 'theme', builtAt: '', shops: [] };
   try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
   currentShopId = 'all';
@@ -5025,6 +5185,8 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     buildShopCoverHtml,
     exportShopCatalog,
     planEtsyShops,
+    planSupplierShops,
+    estimateSupplierShopSplits,
     setCatalogViewMode,
     switchShop,
     rebuildShopPlan,
