@@ -260,8 +260,9 @@ const UNDO_LIMIT = 25;
 /** Catalog view: category browse vs Etsy-style shop plan */
 let catalogViewMode = 'category'; // 'category' | 'shops'
 let currentShopId = 'all';
-let shopPlan = { version: 1, maxPerShop: 200, builtAt: '', shops: [] };
-const LS_SHOP_PLAN = 'b2b_shop_plan_v6';
+let shopPlan = { version: 2, maxPerShop: 200, builtAt: '', shops: [] };
+/** v7: shops grouped by catalog category (L2), not craft — avoids mixed assortments. */
+const LS_SHOP_PLAN = 'b2b_shop_plan_v7';
 const SHOP_MAX_PRODUCTS = 200;
 
 /* ---------- Toast ---------- */
@@ -331,7 +332,7 @@ function esc(s) {
 /** 用于 onclick 内联字符串参数 */
 function A(s) { return esc(JSON.stringify(String(s == null ? '' : s))); }
 
-/** Normalize craft labels used for Etsy shop grouping. */
+/** Normalize craft labels (display / supply enrich only — not shop grouping). */
 function normalizeCraftName(raw) {
   const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
   if (!s || s === '-' || s === '—' || /未标注|未知|null|undefined/i.test(s)) return '未标注工艺';
@@ -342,56 +343,112 @@ function craftOfItem(it) {
   return normalizeCraftName(it && it.craft);
 }
 
-/** Rough English shop label for Etsy-style covers. */
-function craftToShopEnglish(craft) {
-  const map = {
-    '刺绣': 'Embroidery',
-    '激光雕刻': 'Laser Engraving',
-    '滴胶': 'Resin',
-    '木雕': 'Wood Carving',
-    '陶瓷': 'Ceramic',
-    '金属': 'Metalwork',
-    '皮革': 'Leather',
-    '编织': 'Weaving',
-    '印花': 'Print',
-    '未标注工艺': 'Mixed Craft',
-  };
-  if (map[craft]) return map[craft];
-  if (/^[A-Za-z0-9 .,&'/-]+$/.test(craft)) return craft;
-  return 'Handmade Craft';
+function normalizeCategoryLabel(raw, fallback) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+  if (!s || s === '-' || s === '—' || /未标注|未知|null|undefined/i.test(s)) {
+    return fallback || '未分类';
+  }
+  return s.slice(0, 48);
 }
 
-function shopSlug(craft, part) {
-  const base = String(craft || 'craft')
+/**
+ * Shop assortment key: same L2 (product category) stays in one shop.
+ * L1 alone is too broad (e.g. 文创主题 mixes jewelry + home). Prefer L2;
+ * fall back to L1 when L2 is empty/默认.
+ */
+function shopCategoryOfItem(it) {
+  const l1 = normalizeCategoryLabel(it && it.categoryL1, '未分类');
+  let l2 = normalizeCategoryLabel(it && it.categoryL2, '');
+  if (!l2 || l2 === '默认' || l2 === '未分类') {
+    if (l1 === '未分类') return { key: '未分类', l1: '未分类', l2: '未分类', labelZh: '未分类' };
+    return { key: l1, l1, l2: l2 || '默认', labelZh: l1 };
+  }
+  // Disambiguate identical L2 under different L1s.
+  const key = `${l1}›${l2}`;
+  return { key, l1, l2, labelZh: l2 };
+}
+
+/** Rough English shop label for Etsy-style covers (category-based). */
+function categoryToShopEnglish(labelZh) {
+  const map = {
+    '珠宝手表': 'Jewelry & Watches',
+    '服装配饰': 'Apparel & Accessories',
+    '家居装饰': 'Home Decor',
+    '收纳整理': 'Storage & Organization',
+    '餐饮用具': 'Kitchen & Dining',
+    '家用纺织': 'Home Textiles',
+    '餐桌装饰': 'Table Decor',
+    '节庆派对': 'Party & Celebration',
+    '家清个护': 'Home Care',
+    '户外园林': 'Garden & Outdoor',
+    '宠物用品': 'Pet Supplies',
+    '手机配件': 'Phone Accessories',
+    '钱包箱包': 'Bags & Wallets',
+    '汽摩用品': 'Auto Accessories',
+    '玩具游戏': 'Toys & Games',
+    '美容健康': 'Beauty & Wellness',
+    '办公文具': 'Office & Stationery',
+    '美国节日': 'US Holidays',
+    '重要节日': 'Special Holidays',
+    '人生礼赞': 'Life Celebrations',
+    '季节礼选': 'Seasonal Gifts',
+    '深情怀念': 'Memorial Gifts',
+    '体育运动': 'Sports',
+    '居家生活': 'Home Lifestyle',
+    '户外娱乐': 'Outdoor Recreation',
+    '爱宠人士': 'Pet Lovers',
+    '送她礼物': 'Gifts for Her',
+    '送他礼物': 'Gifts for Him',
+    '节庆主题': 'Holiday Themes',
+    '兴趣主题': 'Hobby Themes',
+    '人物主题': 'People Themes',
+    '文创主题': 'Lifestyle Goods',
+    '未分类': 'Uncategorized',
+  };
+  if (map[labelZh]) return map[labelZh];
+  if (/^[A-Za-z0-9 .,&'/-]+$/.test(labelZh)) return labelZh;
+  return 'Category Shop';
+}
+
+/** @deprecated kept for covers that still show craft; prefer categoryToShopEnglish */
+function craftToShopEnglish(craft) {
+  return categoryToShopEnglish(craft);
+}
+
+function shopSlug(label, part) {
+  const base = String(label || 'category')
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 28) || 'craft';
+    .slice(0, 28) || 'category';
   return `shop-${base}-${part}`;
 }
 
 /**
  * Split catalog items into Etsy-style shops:
- * same craft stays together; each shop capped at maxPerShop (default 200).
+ * same category (L2) stays together; different categories never share a shop.
+ * Each shop capped at maxPerShop (default 200).
  */
-function groupItemsIntoShopsByCraft(items, maxPerShop) {
+function groupItemsIntoShopsByCategory(items, maxPerShop) {
   const max = Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS);
   const groups = new Map();
   (items || []).forEach((it, idx) => {
-    const craft = craftOfItem(it);
-    if (!groups.has(craft)) groups.set(craft, []);
-    groups.get(craft).push({ it, idx });
+    const cat = shopCategoryOfItem(it);
+    if (!groups.has(cat.key)) groups.set(cat.key, { cat, list: [] });
+    groups.get(cat.key).list.push({ it, idx });
   });
 
-  const crafts = [...groups.keys()].sort((a, b) => {
-    if (a === '未标注工艺') return 1;
-    if (b === '未标注工艺') return -1;
-    return groups.get(b).length - groups.get(a).length || a.localeCompare(b, 'zh');
+  const keys = [...groups.keys()].sort((a, b) => {
+    if (a === '未分类') return 1;
+    if (b === '未分类') return -1;
+    return groups.get(b).list.length - groups.get(a).list.length
+      || groups.get(a).cat.labelZh.localeCompare(groups.get(b).cat.labelZh, 'zh');
   });
 
   const shops = [];
-  crafts.forEach((craft) => {
-    const list = groups.get(craft).slice().sort((a, b) => {
+  keys.forEach((key) => {
+    const { cat, list: raw } = groups.get(key);
+    const list = raw.slice().sort((a, b) => {
       const sa = num(a.it._seq, a.idx);
       const sb = num(b.it._seq, b.idx);
       return sa - sb;
@@ -400,13 +457,18 @@ function groupItemsIntoShopsByCraft(items, maxPerShop) {
     for (let p = 0; p < parts; p += 1) {
       const slice = list.slice(p * max, (p + 1) * max);
       const part = p + 1;
-      const en = craftToShopEnglish(craft);
+      const en = categoryToShopEnglish(cat.labelZh);
       const pad = String(part).padStart(2, '0');
-      const nameEn = parts > 1 ? `${en} Studio ${pad}` : `${en} Studio`;
-      const nameZh = parts > 1 ? `${craft} · 店铺 ${part}/${parts}` : `${craft} · Etsy 店铺`;
+      const nameEn = parts > 1 ? `${en} Shop ${pad}` : `${en} Shop`;
+      const nameZh = parts > 1
+        ? `${cat.labelZh} · 店铺 ${part}/${parts}`
+        : `${cat.labelZh} · Etsy 店铺`;
       shops.push({
-        id: shopSlug(craft, part),
-        craft,
+        id: shopSlug(cat.labelZh, part),
+        categoryKey: cat.key,
+        categoryL1: cat.l1,
+        categoryL2: cat.l2,
+        craft: cat.labelZh, // legacy field: used as short label in older PDF templates
         part,
         parts,
         nameEn,
@@ -418,6 +480,11 @@ function groupItemsIntoShopsByCraft(items, maxPerShop) {
     }
   });
   return shops;
+}
+
+/** @deprecated alias — shops are category-based now */
+function groupItemsIntoShopsByCraft(items, maxPerShop) {
+  return groupItemsIntoShopsByCategory(items, maxPerShop);
 }
 
 function saveShopPlan() {
@@ -436,8 +503,9 @@ function loadShopPlan() {
 function rebuildShopPlan(opts) {
   opts = opts || {};
   enrichCraftFromHubSupply();
+  normalizeItemCategories();
   const max = Number(opts.maxPerShop) || SHOP_MAX_PRODUCTS;
-  const shops = groupItemsIntoShopsByCraft(parsedItems, max);
+  const shops = groupItemsIntoShopsByCategory(parsedItems, max);
   // Persist shop assignment onto items for export stability.
   parsedItems.forEach((it) => {
     delete it.shop_id;
@@ -448,14 +516,13 @@ function rebuildShopPlan(opts) {
     shop.itemIndexes.forEach((idx) => {
       const it = parsedItems[idx];
       if (!it) return;
-      it.craft = shop.craft;
       it.shop_id = shop.id;
       it.shop_name = shop.nameZh;
       it.shop_name_en = shop.nameEn;
     });
   });
   shopPlan = {
-    version: 1,
+    version: 2,
     maxPerShop: max,
     builtAt: new Date().toISOString(),
     shops: shops.map(({ itemIndexes, ...rest }) => rest),
@@ -547,7 +614,7 @@ function planEtsyShops() {
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
-  toast(`已按工艺拆成 ${plan.shops.length} 个 Etsy 店铺（每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
+  toast(`已按类目拆成 ${plan.shops.length} 个 Etsy 店铺（同类同店，每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
 }
 
 function switchShop(id) {
@@ -576,8 +643,8 @@ function renderShopPlanList() {
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
   </button>`).join('');
-  html += `<div class="shop-plan-hint">规则：同工艺进同一店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 导出 PDF 时每店先封面再产品页。</div>
-  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按工艺规划</button>`;
+  html += `<div class="shop-plan-hint">规则：同类目（二级类目）进同一店，不同类目不混店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 导出 PDF 时每店先封面再产品页。</div>
+  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按类目规划</button>`;
   host.innerHTML = html;
 }
 
@@ -595,13 +662,14 @@ function buildShopCoverHtml(shop, opts) {
       <h1 class="shop-cover-title">${esc(shop.nameEn)}</h1>
       <p class="shop-cover-sub">${esc(shop.nameZh)}</p>
       <div class="shop-cover-meta">
-        <span>Craft / 工艺：${esc(shop.craft)}</span>
+        <span>Category / 类目：${esc(shop.categoryL2 || shop.craft || shop.nameZh)}</span>
+        <span>${esc(shop.categoryL1 || '')}</span>
         <span>${shop.count} listings</span>
         <span>Cap ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}/shop</span>
         ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
       </div>
       <div class="shop-cover-grid">${thumbs || '<div class="shop-cover-thumb empty">Empty</div>'}</div>
-      <p class="shop-cover-foot">Same-craft assortment · ready for Etsy-style album PDF</p>
+      <p class="shop-cover-foot">Same-category assortment · ready for Etsy-style album PDF</p>
     </div>
   </section>`;
 }
@@ -635,7 +703,7 @@ function buildShopCatalogHtml(shopsOrId, opts) {
       sections.push(`<section class="sheet">
         <header class="sheet-head">
           <strong>${esc(shop.nameEn)}</strong>
-          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.craft)}</span>
+          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.categoryL2 || shop.craft || '')}</span>
         </header>
         <div class="catalog-grid">${cards}</div>
       </section>`);
@@ -893,6 +961,44 @@ function scoreCornerForLogo(st, center) {
   return Math.max(0, Math.min(1, score));
 }
 
+/**
+ * Detect Chinese marketing text / title panels (common on 1688 composites).
+ * Looks for low-sat panels with black+white glyph contrast and stroke edges —
+ * not colorful product texture.
+ */
+function scoreTextOverlayPanel(st) {
+  if (!st || !st.n) return 0;
+  // Skip vivid product photography.
+  if (st.satMean > 0.22 && st.std > 48) return 0;
+  const inkOnPaper =
+    st.satMean < 0.18
+    && st.hiRate > 0.28
+    && st.loRate > 0.04
+    && st.edgeRate > 0.06
+    && st.edgeRate < 0.4
+    && st.std > 18
+    && st.std < 90;
+  const darkTitleOnLight =
+    st.satMean < 0.2
+    && st.mean > 140
+    && st.loRate > 0.03
+    && st.edgeRate > 0.08
+    && st.edgeRate < 0.38
+    && st.std > 24;
+  const badgeBox =
+    st.satMean < 0.25
+    && ((st.loRate > 0.12 && st.hiRate > 0.15) || (st.hiRate > 0.35 && st.edgeRate > 0.1))
+    && st.edgeRate > 0.07
+    && st.edgeRate < 0.45;
+
+  let score = 0;
+  if (inkOnPaper) score += 0.55;
+  if (darkTitleOnLight) score += 0.38;
+  if (badgeBox) score += 0.22;
+  if (st.hiRate > 0.4 && st.loRate > 0.05 && st.satMean < 0.15) score += 0.12;
+  return Math.max(0, Math.min(1, score));
+}
+
 /** Analyze one image source; returns verdict clean|suspect|logo|unreadable|empty */
 async function analyzeImageLogoWatermark(src) {
   const url = safeSrc(src);
@@ -923,6 +1029,20 @@ async function analyzeImageLogoWatermark(src) {
       br: regionStats(data, tw, th, tw - cw, th - ch, tw, th),
     };
     const center = regionStats(data, tw, th, tw * 0.28, th * 0.28, tw * 0.72, th * 0.72);
+    // Chinese title / spec copy often sits on a light right strip or upper-right panel.
+    const textRegions = {
+      rightBand: regionStats(data, tw, th, tw * 0.58, th * 0.04, tw * 0.98, th * 0.55),
+      topRight: regionStats(data, tw, th, tw * 0.48, th * 0.02, tw * 0.98, th * 0.32),
+      topBand: regionStats(data, tw, th, tw * 0.08, th * 0.02, tw * 0.92, th * 0.18),
+    };
+    const textScores = {
+      rightBand: scoreTextOverlayPanel(textRegions.rightBand),
+      topRight: scoreTextOverlayPanel(textRegions.topRight),
+      topBand: scoreTextOverlayPanel(textRegions.topBand),
+    };
+    const bestTextKey = Object.entries(textScores).sort((a, b) => b[1] - a[1])[0];
+    const textScore = bestTextKey ? bestTextKey[1] : 0;
+
     const cornerScores = {
       tl: scoreCornerForLogo(corners.tl, center),
       tr: scoreCornerForLogo(corners.tr, center),
@@ -936,9 +1056,30 @@ async function analyzeImageLogoWatermark(src) {
     const bestEdge = (corners[bestKey] && corners[bestKey].edgeRate) || 0;
     const centerEdge = center.edgeRate || 0;
     const hotCorners = ranked.filter(([, s]) => s >= 0.45).length;
+
+    // Strong Chinese / marketing text panel wins even when corners look like product.
+    if (textScore >= 0.62) {
+      return {
+        verdict: 'logo',
+        score: textScore,
+        reason: `图面中文/文案叠加（${bestTextKey[0]} ${(textScore * 100).toFixed(0)}%）`,
+        corners: cornerScores,
+        textScores,
+      };
+    }
+    if (textScore >= 0.48) {
+      return {
+        verdict: 'suspect',
+        score: textScore,
+        reason: `可能有中文文案（${bestTextKey[0]} ${(textScore * 100).toFixed(0)}%）`,
+        corners: cornerScores,
+        textScores,
+      };
+    }
+
     // Product fills the frame → many corners look "busy"; that is not a watermark.
     if (hotCorners >= 3) {
-      return { verdict: 'clean', score: best, reason: '四角均为产品细节（非水印）', corners: cornerScores };
+      return { verdict: 'clean', score: best, reason: '四角均为产品细节（非水印）', corners: cornerScores, textScores };
     }
 
     let score = best;
@@ -957,7 +1098,7 @@ async function analyzeImageLogoWatermark(src) {
       verdict = 'suspect';
       reason = `可能有水印（${bestKey.toUpperCase()} ${(score * 100).toFixed(0)}%）`;
     }
-    return { verdict, score, reason, corners: cornerScores };
+    return { verdict, score, reason, corners: cornerScores, textScores };
   } catch (err) {
     return { verdict: 'unreadable', score: 0, reason: '无法加载图片', corners: {} };
   }
@@ -2238,18 +2379,19 @@ function renderItemCardHtml(item, idx, bg) {
 }
 
 /** Etsy storefront listing card: square photo, title, sale price + strikethrough + % off. */
-function renderEtsyListingCardHtml(item, idx) {
+function renderEtsyListingCardHtml(item, idx, ord) {
   const p = calcPricing(item, APP_CFG);
   const sale = num(p.drop, 0) > 0 ? num(p.drop) : num(p.retail);
   const was = num(p.msrp, 0) > sale ? num(p.msrp) : (num(p.retail, 0) > sale ? num(p.retail) : 0);
   const offPct = was > 0 ? Math.max(1, Math.round((1 - sale / was) * 100)) : 0;
+  const seqNo = num(ord, 0) > 0 ? Math.floor(num(ord)) : (num(item && item._seq, 0) > 0 ? Math.floor(num(item._seq)) : (idx + 1));
   const img = item.src
     ? `<img src="${esc(item.src)}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.parentNode.classList.add('is-empty')">`
     : '';
   return `<article class="etsy-listing" onclick="openModal(${idx})" role="button" tabindex="0">
     <div class="etsy-listing-media ${item.src ? '' : 'is-empty'}">
       ${img || '<span class="etsy-listing-empty">No image</span>'}
-      <button type="button" class="etsy-fav" aria-label="Favorite" onclick="event.stopPropagation()">♡</button>
+      <span class="etsy-seq" aria-label="序号 ${seqNo}">${seqNo}</span>
       <button type="button" class="etsy-listing-del" onclick="deleteItem(event, ${idx})" aria-label="Delete">×</button>
     </div>
     <h3 class="etsy-listing-title">${esc(item.title) || 'Untitled'}</h3>
@@ -2287,7 +2429,7 @@ function renderEtsyShopStorefront(shop, pairs) {
     )
     .join('');
 
-  const listings = pairs.map(({ item, idx }) => renderEtsyListingCardHtml(item, idx)).join('')
+  const listings = pairs.map(({ item, idx }, i) => renderEtsyListingCardHtml(item, idx, i + 1)).join('')
     || `<p class="etsy-empty">This shop has no listings yet.</p>`;
 
   return `<section class="etsy-shop" data-shop-id="${esc(shop.id)}">
@@ -3465,7 +3607,11 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     switchShop,
     rebuildShopPlan,
     groupItemsIntoShopsByCraft,
+    groupItemsIntoShopsByCategory,
+    shopCategoryOfItem,
+    categoryToShopEnglish,
     normalizeCraftName,
+    scoreTextOverlayPanel,
     scanLogoWatermarks,
     deleteLogoFlaggedItems,
     cropLogoFlaggedCorners,
