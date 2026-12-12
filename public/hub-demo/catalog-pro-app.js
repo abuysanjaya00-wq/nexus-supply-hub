@@ -64,7 +64,8 @@ const BIN_TIERS = [
 const DEFAULT_PRICING_CONFIG = {
   exchangeRate: 6.69,   // 内置基准值（离线兜底）；联网时由实时汇率接口覆盖
   miscFeeRmb: 3,
-  defaultWeightKg: 0.2,
+  defaultWeightKg: 0.1, // 100g — catalog shipping uses this for every SKU
+  forceShippingWeightKg: 0.1, // 画册运费统一按 100g 计，不读单品实际重量
   shipCountry: 'US',
   shipMonth: '2026-12',
   warehouse: {
@@ -177,7 +178,11 @@ function calcPricing(item, cfg) {
   const wh = Object.assign({}, DEFAULT_PRICING_CONFIG.warehouse, (cfg && cfg.warehouse) || {});
 
   const rawPrice = num(item && item.rawPrice, 0);
-  const weightKg = num(item && item.weightKg, c.defaultWeightKg);
+  // Catalog album: freight always at fixed 100g unless forceShippingWeightKg is explicitly 0.
+  const forcedShipKg = c.forceShippingWeightKg;
+  const weightKg = (forcedShipKg === 0 || forcedShipKg === '0')
+    ? num(item && item.weightKg, c.defaultWeightKg)
+    : num(forcedShipKg, num(c.defaultWeightKg, 0.1)) || 0.1;
   const rate = num(c.exchangeRate, 6.69) || 6.69;
   const misc = num(c.miscFeeRmb, 3);
   const mult = num(c.retailMultiplier, 1);
@@ -1162,6 +1167,13 @@ function loadState() {
     if (s) APP_CFG = deepMerge(JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)), JSON.parse(s));
   } catch (e) { APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)); }
 
+  // Migrate: catalog shipping weight locked to 100g for all SKUs.
+  if (num(APP_CFG.forceShippingWeightKg, -1) !== 0.1 || num(APP_CFG.defaultWeightKg, 0) !== 0.1) {
+    APP_CFG.forceShippingWeightKg = 0.1;
+    APP_CFG.defaultWeightKg = 0.1;
+    try { saveCfg(); } catch (e) {}
+  }
+
   // 汇率：优先用上次取到的（含手动），否则用内置基准值
   const fx = loadFxMeta();
   if (fx && num(fx.rate, 0) > 0) APP_CFG.exchangeRate = fx.rate;
@@ -1408,10 +1420,11 @@ function renderConfigPanel() {
       <div class="config-item"><label>价格月份</label>
         <select onchange="APP_CFG.shipMonth=this.value;saveCfg();renderPages()">${monthOpts}</select></div>
     </div>
-    <div class="config-item"><label>默认重量 (kg，未填时使用)</label>
-      <input type="number" step="0.01" min="0" value="${num(c.defaultWeightKg,0.2)}" onchange="APP_CFG.defaultWeightKg=parseFloat(this.value)||0.2;saveCfg();renderPages()"></div>
+    <div class="config-item"><label>运费计重（统一）</label>
+      <input type="text" value="100g（0.1 kg）— 全部商品统一" disabled style="opacity:.85;cursor:not-allowed"></div>
     <div style="font-size:11px;color:#94a3b8;line-height:1.5;margin-top:2px;">
-      ${SHIPPING_ZONES[c.shipCountry] ? `${SHIPPING_ZONES[c.shipCountry].nameCn} · 时效 ${SHIPPING_ZONES[c.shipCountry].eta} 工作日` : ''}
+      画册运费已统一按 <b>100g</b> 计算，不再使用单品填写重量。
+      ${SHIPPING_ZONES[c.shipCountry] ? `<br>${SHIPPING_ZONES[c.shipCountry].nameCn} · 时效 ${SHIPPING_ZONES[c.shipCountry].eta} 工作日` : ''}
       ${SHIPPING_ZONES[c.shipCountry] && SHIPPING_ZONES[c.shipCountry].note ? `<br>⚠️ ${esc(SHIPPING_ZONES[c.shipCountry].note)}` : ''}
     </div>
   </div>
@@ -2214,8 +2227,8 @@ function renderModalPrice(item) {
   const box = $cpro('modalPriceBox');
 
   const shipSub = p.shippingTier
-    ? `${p.shippingZoneName} ${p.shippingMonth} · ¥${p.shippingTier.ratePerKg}/kg×${p.weightKg}kg + ¥${p.shippingTier.handling}`
-    : `${p.shippingZoneName} · 未填重量`;
+    ? `${p.shippingZoneName} ${p.shippingMonth} · 统一100g · ¥${p.shippingTier.ratePerKg}/kg×${p.weightKg}kg + ¥${p.shippingTier.handling}`
+    : `${p.shippingZoneName} · 统一100g`;
 
   const attrHint = $cpro('attrHint');
   if (attrHint) {
