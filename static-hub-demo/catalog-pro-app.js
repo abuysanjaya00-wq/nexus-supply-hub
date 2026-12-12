@@ -582,7 +582,7 @@ function renderConfigPanel() {
         onchange="saveSettings()"></div>
     <div class="config-item"><label>打印版式（行 × 列）</label>
       <div class="layout-row">
-        <input type="number" min="1" max="6" value="${num(SETTINGS.printRows,3)}" onchange="SETTINGS.printRows=this.value;saveSettings();renderPages()">
+        <input type="number" min="1" max="6" value="${num(SETTINGS.printRows,4)}" onchange="SETTINGS.printRows=this.value;saveSettings();renderPages()">
         <span>行 ×</span>
         <input type="number" min="1" max="6" value="${num(SETTINGS.printCols,4)}" onchange="SETTINGS.printCols=this.value;saveSettings();renderPages()">
         <span>列</span>
@@ -702,7 +702,7 @@ function renderConfigPanel() {
   </div>`;
 }
 
-let SETTINGS = { compName:'YOUR COMPANY', bgStyle:'bg-gray', imgZoom:1, printRows:3, printCols:4 };
+let SETTINGS = { compName:'YOUR COMPANY', bgStyle:'bg-gray', imgZoom:1, printRows:4, printCols:4 };
 
 function saveSettings() {
   try { localStorage.setItem('b2b_settings_v6', JSON.stringify(SETTINGS)); } catch (e) {}
@@ -712,6 +712,13 @@ function loadSettings() {
     const s = localStorage.getItem('b2b_settings_v6');
     if (s) SETTINGS = Object.assign(SETTINGS, JSON.parse(s));
   } catch (e) {}
+  // Auto-upgrade legacy 3-row print layout to 4 rows so A4 PDF fills denser.
+  if (Number(SETTINGS.printRows) === 3) {
+    SETTINGS.printRows = 4;
+    try { saveSettings(); } catch (e) {}
+  }
+  if (!SETTINGS.printRows) SETTINGS.printRows = 4;
+  if (!SETTINGS.printCols) SETTINGS.printCols = 4;
   document.documentElement.style.setProperty('--img-zoom', num(SETTINGS.imgZoom,1));
 }
 
@@ -1249,7 +1256,7 @@ function renderPages() {
   const bg = SETTINGS.bgStyle || 'bg-gray';
   const search = ($cpro('searchInput')?.value || '').trim().toLowerCase();
 
-  let printRows = parseInt(SETTINGS.printRows, 10) || 3;
+  let printRows = parseInt(SETTINGS.printRows, 10) || 4;
   let printCols = parseInt(SETTINGS.printCols, 10) || 4;
   printRows = Math.min(Math.max(printRows, 1), 6);
   printCols = Math.min(Math.max(printCols, 1), 6);
@@ -1665,11 +1672,51 @@ function exportJSON() {
 
 /** Shared catalog sheet builder: paginated A4 pages for HTML export + print/PDF. */
 function getPrintLayout() {
-  let printRows = parseInt(SETTINGS.printRows, 10) || 3;
+  let printRows = parseInt(SETTINGS.printRows, 10) || 4;
   let printCols = parseInt(SETTINGS.printCols, 10) || 4;
   printRows = Math.min(Math.max(printRows, 1), 6);
   printCols = Math.min(Math.max(printCols, 1), 6);
   return { printRows, printCols, perPage: printRows * printCols };
+}
+
+/** Density tokens so N rows fit on one A4 without clipping. */
+function getPrintDensity(printRows) {
+  const rows = Math.min(Math.max(printRows || 4, 1), 6);
+  if (rows >= 5) {
+    return {
+      sheetPad: '4mm 5mm 4mm',
+      headMargin: '0 0 2.5mm',
+      headPad: '0 0 1.5mm',
+      headSize: '10px',
+      headStrong: '11px',
+      gap: '1.6mm',
+      cardPad: '2px',
+      imgH: '20mm',
+      titleH: '18px',
+      titleSize: '8px',
+      pricePad: '2px',
+      priceSize: '7.5px',
+      priceStrong: '8.5px',
+      gridH: 'calc(297mm - 8mm - 5mm)',
+    };
+  }
+  // Default / 4 rows: compact header + cards so 4×N fills one page
+  return {
+    sheetPad: '5mm 6mm 5mm',
+    headMargin: '0 0 3mm',
+    headPad: '0 0 1.5mm',
+    headSize: '10px',
+    headStrong: '12px',
+    gap: '2mm',
+    cardPad: '3px',
+    imgH: '26mm',
+    titleH: '20px',
+    titleSize: '8.5px',
+    pricePad: '2.5px 3px',
+    priceSize: '7.5px',
+    priceStrong: '9px',
+    gridH: 'calc(297mm - 10mm - 6mm)',
+  };
 }
 
 function buildCatalogCardHtml(it, opts) {
@@ -1692,7 +1739,8 @@ function buildCatalogCardHtml(it, opts) {
 
 function buildPaginatedCatalogHtml(items, opts) {
   opts = opts || {};
-  const { printCols, perPage } = getPrintLayout();
+  const { printRows, printCols, perPage } = getPrintLayout();
+  const d = getPrintDensity(printRows);
   const bg = SETTINGS.bgStyle || 'bg-gray';
   const zoom = num(SETTINGS.imgZoom, 1);
   const title = esc(SETTINGS.compName || 'Catalog');
@@ -1715,43 +1763,51 @@ function buildPaginatedCatalogHtml(items, opts) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${title} — Product Catalog</title>
 <style>
-  :root { --img-zoom: ${zoom}; --cols: ${printCols}; }
+  :root { --img-zoom: ${zoom}; --cols: ${printCols}; --rows: ${printRows}; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #fff; color: #222;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .sheet { width: 100%; padding: 10mm 8mm 8mm; page-break-after: always; break-after: page; }
+  .sheet { width: 210mm; min-height: 297mm; padding: ${d.sheetPad}; page-break-after: always; break-after: page;
+    display: flex; flex-direction: column; }
   .sheet:last-child { page-break-after: auto; break-after: auto; }
-  .sheet-head { display: flex; justify-content: space-between; align-items: baseline;
-    margin: 0 0 6mm; padding-bottom: 3mm; border-bottom: 1px solid #ddd; font-size: 12px; color: #555; }
-  .sheet-head strong { font-size: 14px; color: #111; }
-  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr)); gap: 3.5mm; }
-  .card { border: 1px solid #ddd; border-radius: 4px; padding: 4px; background: #fff;
-    display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
-  .img-box { height: 38mm; display: flex; align-items: center; justify-content: center; padding: 2px; margin-bottom: 3px; overflow: hidden; border-radius: 4px; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center;
+    margin: ${d.headMargin}; padding: ${d.headPad}; border-bottom: 1px solid #e5e7eb;
+    font-size: ${d.headSize}; color: #64748b; flex: 0 0 auto; line-height: 1.1; }
+  .sheet-head strong { font-size: ${d.headStrong}; color: #111; font-weight: 700; }
+  .catalog-grid { display: grid; grid-template-columns: repeat(${printCols}, minmax(0, 1fr));
+    grid-template-rows: repeat(${printRows}, minmax(0, 1fr)); gap: ${d.gap};
+    flex: 1 1 auto; height: ${d.gridH}; min-height: 0; align-content: stretch; }
+  .card { border: 1px solid #ddd; border-radius: 3px; padding: ${d.cardPad}; background: #fff;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    break-inside: avoid; page-break-inside: avoid; }
+  .img-box { height: ${d.imgH}; flex: 0 0 ${d.imgH}; display: flex; align-items: center; justify-content: center;
+    padding: 1px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; }
   .img-box.bg-white { background: #fff; }
   .img-box.bg-gray { background: #f5f5f5; }
   .img-box.bg-blue { background: #e3ecf5; }
   .img-box.bg-beige { background: #fdfbf7; }
   .img-box.bg-gradient { background: linear-gradient(135deg,#fdfbfb 0%,#e2e2e2 100%); }
   .card img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .no-img { color: #aaa; font-size: 11px; border: 1px dashed #ccc; padding: 8px; border-radius: 4px; }
-  .card h3 { margin: 0 0 3px; font-size: 9.5px; line-height: 1.25; height: 24px; overflow: hidden; font-weight: 600; }
-  .price-list { display: flex; flex-direction: column; gap: 1px; background: #f9f9f9; padding: 4px; border-radius: 4px; }
-  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: 8.5px; gap: 3px; }
+  .no-img { color: #aaa; font-size: 9px; border: 1px dashed #ccc; padding: 4px; border-radius: 3px; }
+  .card h3 { margin: 0 0 2px; font-size: ${d.titleSize}; line-height: 1.2; height: ${d.titleH}; overflow: hidden; font-weight: 600; flex: 0 0 auto; }
+  .price-list { display: flex; flex-direction: column; gap: 0; background: #f9f9f9; padding: ${d.pricePad}; border-radius: 3px; margin-top: auto; }
+  .price-line { display: flex; justify-content: space-between; align-items: center; font-size: ${d.priceSize}; gap: 2px; line-height: 1.25; }
   .price-label { color: #666; }
-  .price-line strong { font-size: 10px; font-weight: 800; }
+  .price-line strong { font-size: ${d.priceStrong}; font-weight: 800; }
   .price-line.dropship strong { color: #d93025; }
   .price-line.etsy strong { color: #1976d2; }
-  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: 8.5px; font-weight: 500; }
+  .price-line.msrp strong { color: #999; text-decoration: line-through; font-size: ${d.priceSize}; font-weight: 500; }
   @page { size: A4 portrait; margin: 0; }
   @media print {
-    html, body { width: 210mm; background: #fff; }
-    .sheet { min-height: 297mm; padding: 10mm 8mm 8mm; margin: 0; }
+    html, body { width: 210mm; height: auto; background: #fff; }
+    .sheet { width: 210mm; height: 297mm; min-height: 297mm; max-height: 297mm; padding: ${d.sheetPad}; margin: 0;
+      overflow: hidden; page-break-inside: avoid; }
+    .catalog-grid { height: ${d.gridH}; }
   }
   @media screen {
     body { background: #e8eaed; padding: 16px; }
-    .sheet { max-width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: #fff;
+    .sheet { max-width: 210mm; margin: 0 auto 16px; background: #fff;
       box-shadow: 0 2px 12px rgba(0,0,0,.12); }
   }
 </style>
