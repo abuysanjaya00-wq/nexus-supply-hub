@@ -1117,9 +1117,9 @@
             : `<span class="badge warn">图片待核实</span>`;
           return `<tr>
             <td class="supply-thumb-cell">${img}</td>
-            <td class="wrap-text">${esc(d.product_name || "（空）")}</td>
-            <td>${d.price == null ? "—" : esc(d.price)}</td>
-            <td class="wrap-text">${esc(d.category || "—")}</td>
+            <td class="wrap-text">${esc(d.product_name || "（空）")}<div class="meta">${esc(d.sku || "")}</div></td>
+            <td>${d.price == null ? "—" : esc(d.price)}${d.list_price != null ? `<div class="meta">标价 ${esc(d.list_price)}</div>` : ""}</td>
+            <td class="wrap-text">${esc([d.l1, d.l2, d.l3].filter(Boolean).join(" / ") || "—")}<div class="meta">${esc(d.category || "")}</div></td>
             <td class="wrap-text">${esc(d.supplier_name || "—")}</td>
             <td>${link}</td>
             <td class="wrap-text">${esc(d.craft || "—")}</td>
@@ -1218,13 +1218,15 @@
     const summary = Object.entries(groups)
       .map(([k, n]) => `<span class="badge ${n >= 2 ? "ok" : ""}">${esc(k)} · ${n}</span>`)
       .join(" ");
+    const catPath = (p) =>
+      [p.l1, p.l2, p.l3].filter(Boolean).join(" / ") || p.source_category || "未归类";
     const rows = filtered
       .map(
         (p) => `<tr>
           <td class="supply-thumb-cell">${supplyThumbHtml(p.image)}</td>
-          <td class="wrap-text">${esc(p.title)}<div class="meta wrap-text">${esc(p.product_id || p.id)} · ${esc(p.offer_id || "")}</div></td>
-          <td class="wrap-text">${esc(p.l3 || "未归类")}</td>
-          <td>${esc(p.price)}</td>
+          <td class="wrap-text">${esc(p.title)}<div class="meta wrap-text">${esc(p.product_id || p.id)} · ${esc(p.offer_id || p.baby_id || "")}${p.tags ? ` · ${esc(p.tags)}` : ""}</div></td>
+          <td class="wrap-text">${esc(catPath(p))}<div class="meta wrap-text">${esc(p.source_category || "")}</div></td>
+          <td>${esc(p.price)}${p.dropship_price ? `<div class="meta">代发 ${esc(p.dropship_price)}</div>` : ""}</td>
           <td class="wrap-text">${esc(p.shop || "—")}</td>
           <td class="wrap-text">${esc(p.craft || "—")}</td>
           <td><span class="badge">${esc(p.verify_status || "待核实")}</span></td>
@@ -1237,7 +1239,8 @@
           <div class="supply-card-media">${supplyThumbHtml(p.image)}</div>
           <div class="supply-card-body">
             <strong class="wrap-text">${esc(p.title)}</strong>
-            <p class="meta wrap-text">${esc(p.l3 || "未归类")} · ¥${esc(p.price)} · ${esc(p.shop || "—")}</p>
+            <p class="meta wrap-text">${esc(catPath(p))} · ¥${esc(p.price)} · ${esc(p.shop || "—")}</p>
+            <p class="meta wrap-text">${esc(p.source_category || "")}${p.tags ? ` · ${esc(p.tags)}` : ""}</p>
             <p class="meta wrap-text">${esc(p.craft || "未标注工艺")} · ${esc(p.verify_status || "待核实")} · ${esc(p.image_status || (p.image ? "有图" : "待补充"))}</p>
             <p class="meta wrap-text">${esc(p.product_id || p.id)}</p>
           </div>
@@ -2194,6 +2197,16 @@
           }
         }
         const productId = uid("pid");
+        const cats =
+          (window.ProductImport && window.ProductImport.categorizeProduct
+            ? window.ProductImport.categorizeProduct(d.product_name, d.category || "")
+            : null) || {
+            l1: d.l1 || "",
+            l2: d.l2 || "",
+            l3: d.l3 || guessL3(d.product_name, d.category || ""),
+            category_path: d.category_path || [],
+            source_category: d.category || "",
+          };
         const row = {
           id: uid("row"),
           product_id: productId,
@@ -2205,24 +2218,34 @@
           shop: d.supplier_name || "未填店铺",
           supplier_url: d.supplier_url || "",
           price: d.price == null ? 0 : d.price,
-          source_category: d.category || "",
+          list_price: d.list_price == null ? "" : d.list_price,
+          dropship_price: d.dropship_price == null ? "" : d.dropship_price,
+          source_category: d.category || cats.source_category || "",
+          category_path: cats.category_path || d.category_path || [],
           craft: d.craft || "未标注",
           material: d.material || "",
           specs: d.specs || "",
           moq: d.moq || "",
           sales: d.sales || 0,
+          review_count: d.review_count || 0,
+          monthly_deals: d.monthly_deals || 0,
+          monthly_reseller: d.monthly_reseller || 0,
           ship_from: d.ship_from || "",
+          ship_time: d.ship_time || "",
+          listed_at: d.listed_at || "",
+          source_row_no: d.row_no || "",
           weight: d.weight || "",
           package_size: d.package_size || "",
           dropship: d.dropship || "待确认",
           customization: d.customization || "待确认",
           offer_id: d.sku || productId,
-          tags: "",
-          l1: "",
-          l2: "",
-          l3: guessL3(d.product_name, d.category || ""),
+          baby_id: d.sku || "",
+          tags: d.tags || "",
+          l1: d.l1 || cats.l1 || "",
+          l2: d.l2 || cats.l2 || "",
+          l3: d.l3 || cats.l3 || guessL3(d.product_name, d.category || ""),
           fit: fitOf(d.product_name, d.category || ""),
-          verify_status: d.image ? (d.checks.some((c) => c.level === "warn") ? "待核实" : "待核实") : "待补充",
+          verify_status: d.image ? "待核实" : "待补充",
           image_status: d.image_status || (d.image ? "有图" : "待补充"),
           import_batch_id: batchId,
           import_at: at,
