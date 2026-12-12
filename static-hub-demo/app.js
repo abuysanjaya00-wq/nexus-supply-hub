@@ -101,6 +101,14 @@
     productQ: "",
     productL3: "all",
     productCraft: "all",
+    productSupplier: "all",
+    productVerify: "all",
+    productImage: "all",
+    productDropship: "all",
+    productCustom: "all",
+    productPriceMin: "",
+    productPriceMax: "",
+    filtersOpen: false,
     listPaste: "",
     intakePaste: "",
     intakeFilter: "all",
@@ -113,6 +121,16 @@
     etsySelectedId: null,
     etsyExpanded: {},
     etsyLeavesOnly: false,
+    importOpen: false,
+    importStep: 1,
+    importSourceLabel: "",
+    importHeaders: [],
+    importRows: [],
+    importMapping: {},
+    importUnmatched: [],
+    importImagesByRow: {},
+    importDrafts: [],
+    importBusy: false,
   };
 
   let state = load();
@@ -144,15 +162,38 @@
       evidence: [],
       audit: [],
       intakeRows: [],
+      importBatches: [],
       settings: { operator: "运营员", note: "本机浏览器存储，不自动外发" },
     };
+  }
+
+  function ensureSupplyProductIds(list) {
+    let changed = false;
+    (list || []).forEach((p) => {
+      if (!p.product_id) {
+        p.product_id = p.id || uid("pid");
+        changed = true;
+      }
+      if (!p.verify_status) {
+        p.verify_status = p.image ? "待核实" : "待补充";
+        changed = true;
+      }
+      if (!p.image_status) {
+        p.image_status = p.image ? "有图" : "待补充";
+        changed = true;
+      }
+    });
+    return changed;
   }
 
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (!raw) return emptyState();
-      return { ...emptyState(), ...JSON.parse(raw) };
+      const next = { ...emptyState(), ...JSON.parse(raw) };
+      if (!Array.isArray(next.importBatches)) next.importBatches = [];
+      ensureSupplyProductIds(next.supply);
+      return next;
     } catch {
       return emptyState();
     }
@@ -689,7 +730,7 @@
     const map = {
       "#/hub": ["工作台", "1688 研究 → 产品总库 → 核实核算 → 多店铺唯一分配 → 素材包 → 客户目录 → 招商 → 报价 → 合作订单（人工审批）。"],
       "#/hub/market/etsy-1688": ["1688 采购指令", "按官方卖家类目树选择细分类目，生成精准短指令。系统不登录、不爬取 1688。"],
-      "#/hub/product-list": ["产品总库", "供应链采集入库。按 Etsy 类目查看；第二阶段再与正式产品统一 Product_ID。"],
+      "#/hub/product-list": ["产品总库", "批量导入工作台：映射、预览、人工确认后入库。旧数据只追加不覆盖。"],
       "#/hub/market": ["Etsy 全类目研究", "浏览完整 Etsy 一级到末级类目分布，结论需人工确认。"],
       "#/hub/catalog-intake": ["目录入库", "粘贴或上传 CSV/TXT 目录。系统存档候选，并标出推荐、不推荐、待核实。"],
       "#/hub/products": ["产品核实", "正式产品库。核实后可批准进入合作目录。"],
@@ -967,16 +1008,208 @@
     </div>`;
   }
 
-  function viewProductList() {
-    const crafts = [...new Set(state.supply.map((p) => p.craft))];
-    const l3s = [...new Set(state.supply.map((p) => p.l3).filter(Boolean))];
+  function resetImportWizard() {
+    ui.importStep = 1;
+    ui.importSourceLabel = "";
+    ui.importHeaders = [];
+    ui.importRows = [];
+    ui.importMapping = {};
+    ui.importUnmatched = [];
+    ui.importImagesByRow = {};
+    ui.importDrafts = [];
+    ui.importBusy = false;
+    ui.listPaste = "";
+  }
+
+  function importStepNav() {
+    const labels = ["上传/粘贴", "识别字段", "字段映射", "预览检查", "确认入库"];
+    return `<ol class="import-steps">${labels
+      .map((label, i) => {
+        const n = i + 1;
+        const cls = n === ui.importStep ? "is-active" : n < ui.importStep ? "is-done" : "";
+        return `<li class="${cls}"><span>${n}</span>${esc(label)}</li>`;
+      })
+      .join("")}</ol>`;
+  }
+
+  function viewImportWizard() {
+    if (!ui.importOpen) {
+      return `<section class="panel import-launcher">
+        <div class="import-launcher-row">
+          <div>
+            <h3>批量导入产品</h3>
+            <p class="muted wrap-text">支持 XLSX / XLS / CSV / TXT、粘贴 Excel、拖拽上传。导入先进入批次预览，人工确认后才写入产品总库；旧产品不会被覆盖。</p>
+          </div>
+          <button type="button" class="btn" data-act="import-open">打开导入工作台</button>
+        </div>
+      </section>`;
+    }
+
+    const PI = window.ProductImport;
+    let body = "";
+    if (ui.importStep === 1) {
+      body = `<div class="import-drop" id="import-drop" tabindex="0">
+          <p><strong>拖拽文件到此处</strong>，或选择文件 / 粘贴表格</p>
+          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt；粘贴时请包含表头行。</p>
+          <div class="row import-actions">
+            <label class="btn">选择文件<input id="list-file" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/plain,text/csv" hidden /></label>
+          </div>
+        </div>
+        <label class="field">粘贴 Excel / CSV 文本
+          <textarea id="list-paste" class="import-paste" placeholder="名称&#9;价格&#9;类目&#9;店铺&#9;工艺&#9;图片">${esc(ui.listPaste)}</textarea>
+        </label>
+        <div class="row import-actions">
+          <button type="button" class="btn" data-act="import-parse-paste" ${ui.importBusy ? "disabled" : ""}>解析粘贴内容</button>
+          <button type="button" class="btn ghost" data-act="import-close">收起</button>
+        </div>`;
+    } else if (ui.importStep === 2) {
+      const used = new Set(Object.values(ui.importMapping).filter((v) => v && v !== "_skip"));
+      const rows = ui.importHeaders
+        .map((h, i) => {
+          const mapped = ui.importMapping[`c${i}`] || "_skip";
+          const ok = mapped !== "_skip";
+          return `<tr>
+            <td class="wrap-text">${esc(h || `列${i + 1}`)}</td>
+            <td>${ok ? `<span class="badge ok">已识别</span>` : `<span class="badge warn">未识别</span>`}</td>
+            <td class="wrap-text">${ok ? esc((PI.TARGET_FIELDS.find((f) => f.key === mapped) || {}).label || mapped) : "保留在原始数据"}</td>
+          </tr>`;
+        })
+        .join("");
+      body = `<p class="muted wrap-text">来源：${esc(ui.importSourceLabel)} · 共 ${ui.importRows.length} 行 · 已识别字段 ${used.size} 个</p>
+        <div class="table-wrap"><table class="import-map-table"><thead><tr><th>原始列名</th><th>识别</th><th>系统字段</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="row import-actions">
+          <button type="button" class="btn ghost" data-act="import-step" data-step="1">上一步</button>
+          <button type="button" class="btn" data-act="import-step" data-step="3">确认并映射</button>
+        </div>`;
+    } else if (ui.importStep === 3) {
+      const options = PI.TARGET_FIELDS.map((f) => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join("");
+      const rows = ui.importHeaders
+        .map((h, i) => {
+          const key = `c${i}`;
+          const mapped = ui.importMapping[key] || "_skip";
+          return `<tr>
+            <td class="wrap-text">${esc(h || `列${i + 1}`)}</td>
+            <td>
+              <select class="import-map-select" data-col="${key}">
+                ${PI.TARGET_FIELDS.map((f) => `<option value="${esc(f.key)}" ${mapped === f.key ? "selected" : ""}>${esc(f.label)}</option>`).join("")}
+              </select>
+            </td>
+            <td>${mapped !== "_skip" ? `<span class="badge ok">已映射</span>` : `<span class="badge">跳过/保留原始</span>`}</td>
+          </tr>`;
+        })
+        .join("");
+      body = `<p class="muted wrap-text">可人工修改映射。跳过的列不会丢弃，会写入每条产品的原始数据。</p>
+        <div class="table-wrap"><table class="import-map-table"><thead><tr><th>原始 Excel 列名</th><th>系统目标字段</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="row import-actions">
+          <button type="button" class="btn ghost" data-act="import-step" data-step="2">上一步</button>
+          <button type="button" class="btn" data-act="import-build-preview">生成预览</button>
+        </div>
+        <template id="import-field-options">${options}</template>`;
+    } else if (ui.importStep === 4) {
+      const sum = PI.summarizeDrafts(ui.importDrafts);
+      const previewRows = ui.importDrafts
+        .map((d) => {
+          const link = d.product_url
+            ? `<a href="${esc(d.product_url)}" target="_blank" rel="noopener noreferrer">打开链接</a>`
+            : `<span class="muted">无</span>`;
+          const img = d.image
+            ? supplyThumbHtml(d.image)
+            : `<span class="badge warn">图片待核实</span>`;
+          return `<tr>
+            <td class="supply-thumb-cell">${img}</td>
+            <td class="wrap-text">${esc(d.product_name || "（空）")}</td>
+            <td>${d.price == null ? "—" : esc(d.price)}</td>
+            <td class="wrap-text">${esc(d.category || "—")}</td>
+            <td class="wrap-text">${esc(d.supplier_name || "—")}</td>
+            <td>${link}</td>
+            <td class="wrap-text">${esc(d.craft || "—")}</td>
+            <td class="wrap-text">${esc(d.material || "—")}</td>
+            <td><span class="badge ${d.check_status === "可导入" ? "ok" : d.check_status === "不可导入" ? "warn" : ""}">${esc(d.check_status)}</span>
+              <div class="meta wrap-text">${d.checks.map((c) => esc(c.message)).join("；")}</div></td>
+            <td><input type="checkbox" class="import-select" data-draft="${esc(d.draft_id)}" ${d.selected ? "checked" : ""} ${d.check_status === "不可导入" ? "disabled" : ""} /></td>
+          </tr>`;
+        })
+        .join("");
+      const cards = ui.importDrafts
+        .map((d) => {
+          const link = d.product_url
+            ? `<a href="${esc(d.product_url)}" target="_blank" rel="noopener noreferrer">打开链接</a>`
+            : "无链接";
+          return `<article class="supply-card import-preview-card">
+          <div class="supply-card-media">${d.image ? supplyThumbHtml(d.image) : `<span class="supply-thumb supply-thumb--empty"></span>`}</div>
+          <div class="supply-card-body">
+            <strong class="wrap-text">${esc(d.product_name || "（空）")}</strong>
+            <p class="meta wrap-text">${esc(d.category || "未分类")} · ¥${d.price == null ? "—" : esc(d.price)} · ${esc(d.supplier_name || "无供应商")}</p>
+            <p class="meta wrap-text">${esc(d.craft || "—")} · ${esc(d.material || "—")} · ${link}</p>
+            <p class="meta wrap-text">${esc(d.check_status)} · ${d.checks.map((c) => esc(c.message)).slice(0, 2).join("；")}</p>
+            <label class="import-select-label"><input type="checkbox" class="import-select" data-draft="${esc(d.draft_id)}" ${d.selected ? "checked" : ""} ${d.check_status === "不可导入" ? "disabled" : ""} /> 导入选择</label>
+          </div>
+        </article>`;
+        })
+        .join("");
+      const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 980px)").matches;
+      body = `<p class="muted wrap-text">预览 ${sum.total} 条 · 已选 ${sum.selected} · 错误 ${sum.errors} · 警告 ${sum.warns} · 有图 ${sum.withImage}。确认前不会写入产品总库。</p>
+        ${narrow
+          ? `<div class="supply-cards import-preview-mobile">${cards || `<p class="empty">无预览行</p>`}</div>`
+          : `<div class="table-wrap import-preview-desktop"><table><thead><tr><th>图</th><th>名称</th><th>价格</th><th>类目</th><th>供应商</th><th>1688</th><th>工艺</th><th>材质</th><th>检查</th><th>选择</th></tr></thead><tbody>${previewRows || `<tr><td colspan="10" class="empty">无预览行</td></tr>`}</tbody></table></div>`}
+        <div class="row import-actions">
+          <button type="button" class="btn ghost" data-act="import-step" data-step="3">上一步</button>
+          <button type="button" class="btn ghost" data-act="import-select-all">全选可导入</button>
+          <button type="button" class="btn" data-act="import-step" data-step="5" ${sum.selected ? "" : "disabled"}>下一步：确认入库</button>
+        </div>`;
+    } else {
+      const selected = ui.importDrafts.filter((d) => d.selected);
+      body = `<div class="callout"><strong>人工确认入库</strong>
+        将追加 <strong>${selected.length}</strong> 条到产品总库。重复商品链接会跳过且不新建 Product_ID。不会覆盖旧产品，不会重置本机数据。</div>
+        <ul class="list">
+          <li>来源：${esc(ui.importSourceLabel)}</li>
+          <li>选中：${selected.length} / ${ui.importDrafts.length}</li>
+          <li>跳过重复/错误：${ui.importDrafts.length - selected.length}</li>
+        </ul>
+        <div class="row import-actions">
+          <button type="button" class="btn ghost" data-act="import-step" data-step="4">返回预览</button>
+          <button type="button" class="btn" data-act="import-commit" ${selected.length ? "" : "disabled"}>确认写入产品总库</button>
+          <button type="button" class="btn ghost" data-act="import-close">取消</button>
+        </div>`;
+    }
+
+    return `<section class="panel import-workbench">
+      <div class="import-workbench-head">
+        <h3>批量导入工作台</h3>
+        <button type="button" class="btn ghost small" data-act="import-close">收起</button>
+      </div>
+      ${importStepNav()}
+      ${body}
+    </section>`;
+  }
+
+  function filterSupplyList() {
     const q = ui.productQ.trim().toLowerCase();
-    const filtered = state.supply.filter((p) => {
+    const min = ui.productPriceMin === "" ? null : Number(ui.productPriceMin);
+    const max = ui.productPriceMax === "" ? null : Number(ui.productPriceMax);
+    return state.supply.filter((p) => {
       if (ui.productL3 !== "all" && (p.l3 || "未归类") !== ui.productL3) return false;
-      if (ui.productCraft !== "all" && p.craft !== ui.productCraft) return false;
+      if (ui.productCraft !== "all" && (p.craft || "未标注") !== ui.productCraft) return false;
+      if (ui.productSupplier !== "all" && (p.shop || "未填店铺") !== ui.productSupplier) return false;
+      if (ui.productVerify !== "all" && (p.verify_status || "待核实") !== ui.productVerify) return false;
+      if (ui.productImage !== "all" && (p.image_status || (p.image ? "有图" : "待补充")) !== ui.productImage) return false;
+      if (ui.productDropship !== "all" && (p.dropship || "待确认") !== ui.productDropship) return false;
+      if (ui.productCustom !== "all" && (p.customization || "待确认") !== ui.productCustom) return false;
+      if (min != null && Number.isFinite(min) && !(Number(p.price) >= min)) return false;
+      if (max != null && Number.isFinite(max) && !(Number(p.price) <= max)) return false;
       if (!q) return true;
-      return `${p.title} ${p.tags} ${p.source_category} ${p.offer_id} ${p.shop}`.toLowerCase().includes(q);
+      return `${p.title} ${p.tags || ""} ${p.source_category || ""} ${p.offer_id || ""} ${p.shop || ""} ${p.product_id || ""} ${p.link1688 || ""}`
+        .toLowerCase()
+        .includes(q);
     });
+  }
+
+  function viewProductList() {
+    ensureSupplyProductIds(state.supply);
+    const crafts = [...new Set(state.supply.map((p) => p.craft || "未标注"))];
+    const l3s = [...new Set(state.supply.map((p) => p.l3).filter(Boolean))];
+    const shops = [...new Set(state.supply.map((p) => p.shop || "未填店铺"))];
+    const filtered = filterSupplyList();
     const groups = {};
     for (const p of state.supply) {
       const key = p.l3 || "未归类";
@@ -989,38 +1222,56 @@
       .map(
         (p) => `<tr>
           <td class="supply-thumb-cell">${supplyThumbHtml(p.image)}</td>
-          <td>${esc(p.title)}<div class="meta">${esc(p.offer_id)} · ${esc(p.shop)}</div></td>
-          <td>${esc(p.l3 || "未归类")}</td>
-          <td>${esc(p.craft)}</td>
+          <td class="wrap-text">${esc(p.title)}<div class="meta wrap-text">${esc(p.product_id || p.id)} · ${esc(p.offer_id || "")}</div></td>
+          <td class="wrap-text">${esc(p.l3 || "未归类")}</td>
           <td>${esc(p.price)}</td>
-          <td>${esc(p.sales)}</td>
+          <td class="wrap-text">${esc(p.shop || "—")}</td>
+          <td class="wrap-text">${esc(p.craft || "—")}</td>
+          <td><span class="badge">${esc(p.verify_status || "待核实")}</span></td>
         </tr>`,
+      )
+      .join("");
+    const cards = filtered
+      .map(
+        (p) => `<article class="supply-card">
+          <div class="supply-card-media">${supplyThumbHtml(p.image)}</div>
+          <div class="supply-card-body">
+            <strong class="wrap-text">${esc(p.title)}</strong>
+            <p class="meta wrap-text">${esc(p.l3 || "未归类")} · ¥${esc(p.price)} · ${esc(p.shop || "—")}</p>
+            <p class="meta wrap-text">${esc(p.craft || "未标注工艺")} · ${esc(p.verify_status || "待核实")} · ${esc(p.image_status || (p.image ? "有图" : "待补充"))}</p>
+            <p class="meta wrap-text">${esc(p.product_id || p.id)}</p>
+          </div>
+        </article>`,
       )
       .join("");
     const templates = Object.entries(groups)
       .filter(([, n]) => n >= 2)
       .map(([k, n]) => `<li><strong>${esc(k)}</strong> 开店模板 · ${n} 个产品，可作店铺分区草稿</li>`)
       .join("");
-    return `<section class="panel">
-      <h3>导入产品</h3>
-      <label class="field">粘贴表格（可用逗号或制表符）。首行可含：名称,价格,类目,店铺,工艺,图片
-        <textarea id="list-paste" placeholder="名称,价格,类目,店铺,工艺,图片链接">${esc(ui.listPaste)}</textarea>
-      </label>
-      <div class="row" style="margin-top:.6rem">
-        <button type="button" class="btn" data-act="import-list">导入粘贴内容</button>
-        <label class="btn ghost">上传 xlsx / CSV / TXT<input id="list-file" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden /></label>
-      </div>
-      <p class="muted" style="margin-top:.55rem">支持 Excel（.xlsx/.xls）与 CSV/TXT。表头可识别：名称/标题、价格/代发价、类目、店铺、工艺、货号、销量、图片。Excel 内嵌图片也会写入产品主图。只追加到产品总库，不覆盖已有数据。</p>
-    </section>
+    const opt = (list, cur, allLabel = "全部") =>
+      `<option value="all">${allLabel}</option>${list.map((x) => `<option value="${esc(x)}" ${cur === x ? "selected" : ""}>${esc(x)}</option>`).join("")}`;
+
+    return `${viewImportWizard()}
     <section class="panel">
-      <h3>筛选</h3>
-      <div class="grid-3">
-        <label class="field">搜索<input id="product-q" value="${esc(ui.productQ)}" /></label>
-        <label class="field">三级类目<select id="product-l3"><option value="all">全部</option>${l3s.map((x) => `<option ${ui.productL3 === x ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="未归类" ${ui.productL3 === "未归类" ? "selected" : ""}>未归类</option></select></label>
-        <label class="field">工艺<select id="product-craft"><option value="all">全部</option>${crafts.map((x) => `<option ${ui.productCraft === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+      <div class="import-workbench-head">
+        <h3>产品总库 · ${filtered.length}/${state.supply.length}</h3>
+        <button type="button" class="btn ghost small mobile-only" data-act="toggle-filters">${ui.filtersOpen ? "收起筛选" : "展开筛选"}</button>
       </div>
-      <p style="margin:.7rem 0">${summary || "<span class='muted'>暂无产品</span>"}</p>
-      <div class="table-wrap"><table><thead><tr><th>图</th><th>产品</th><th>三级类目</th><th>工艺</th><th>进价</th><th>销量</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">没有匹配的产品</td></tr>`}</tbody></table></div>
+      <div class="supply-filters ${ui.filtersOpen ? "is-open" : ""}" id="supply-filters">
+        <label class="field">搜索<input id="product-q" value="${esc(ui.productQ)}" /></label>
+        <label class="field">三级类目<select id="product-l3">${opt([...l3s, "未归类"].filter((v, i, a) => a.indexOf(v) === i), ui.productL3)}</select></label>
+        <label class="field">工艺<select id="product-craft">${opt(crafts, ui.productCraft)}</select></label>
+        <label class="field">供应商<select id="product-supplier">${opt(shops, ui.productSupplier)}</select></label>
+        <label class="field">核实状态<select id="product-verify">${opt(["待核实", "待补充", "已核实", "待确认"], ui.productVerify)}</select></label>
+        <label class="field">图片状态<select id="product-image">${opt(["有图", "待补充", "待核实"], ui.productImage)}</select></label>
+        <label class="field">一件代发<select id="product-dropship">${opt(["是", "否", "待确认"], ui.productDropship)}</select></label>
+        <label class="field">定制<select id="product-custom">${opt(["是", "否", "待确认"], ui.productCustom)}</select></label>
+        <label class="field">最低价<input id="product-price-min" type="number" inputmode="decimal" value="${esc(ui.productPriceMin)}" /></label>
+        <label class="field">最高价<input id="product-price-max" type="number" inputmode="decimal" value="${esc(ui.productPriceMax)}" /></label>
+      </div>
+      <p class="wrap-text" style="margin:.7rem 0">${summary || "<span class='muted'>暂无产品</span>"}</p>
+      <div class="table-wrap desktop-only"><table><thead><tr><th>图</th><th>产品</th><th>三级类目</th><th>采购价</th><th>供应商</th><th>工艺</th><th>核实</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">没有匹配的产品</td></tr>`}</tbody></table></div>
+      <div class="supply-cards mobile-only">${cards || `<p class="empty">没有匹配的产品</p>`}</div>
     </section>
     <section class="panel"><h3>开店模板</h3>
       ${templates ? `<ul class="list">${templates}</ul>` : `<p class="empty">同一三级类目满 2 个产品后，会生成开店模板草稿。</p>`}
@@ -1713,6 +1964,20 @@
     if (l3) l3.addEventListener("change", () => { ui.productL3 = l3.value; render(); });
     const craft = document.getElementById("product-craft");
     if (craft) craft.addEventListener("change", () => { ui.productCraft = craft.value; render(); });
+    const supplier = document.getElementById("product-supplier");
+    if (supplier) supplier.addEventListener("change", () => { ui.productSupplier = supplier.value; render(); });
+    const verify = document.getElementById("product-verify");
+    if (verify) verify.addEventListener("change", () => { ui.productVerify = verify.value; render(); });
+    const pimg = document.getElementById("product-image");
+    if (pimg) pimg.addEventListener("change", () => { ui.productImage = pimg.value; render(); });
+    const pds = document.getElementById("product-dropship");
+    if (pds) pds.addEventListener("change", () => { ui.productDropship = pds.value; render(); });
+    const pcust = document.getElementById("product-custom");
+    if (pcust) pcust.addEventListener("change", () => { ui.productCustom = pcust.value; render(); });
+    const pmin = document.getElementById("product-price-min");
+    if (pmin) pmin.addEventListener("change", () => { ui.productPriceMin = pmin.value; render(); });
+    const pmax = document.getElementById("product-price-max");
+    if (pmax) pmax.addEventListener("change", () => { ui.productPriceMax = pmax.value; render(); });
     const listPaste = document.getElementById("list-paste");
     if (listPaste) listPaste.addEventListener("input", () => { ui.listPaste = listPaste.value; });
     const intakePaste = document.getElementById("intake-paste");
@@ -1729,19 +1994,42 @@
     }
     const brandStore = document.getElementById("brand-store");
     if (brandStore) brandStore.addEventListener("change", () => { ui.selectedStore = brandStore.value; render(); });
+    document.querySelectorAll(".import-map-select").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        ui.importMapping[sel.getAttribute("data-col")] = sel.value;
+      });
+    });
+    document.querySelectorAll(".import-select").forEach((box) => {
+      box.addEventListener("change", () => {
+        const id = box.getAttribute("data-draft");
+        const draft = ui.importDrafts.find((d) => d.draft_id === id);
+        if (draft && draft.check_status !== "不可导入") draft.selected = box.checked;
+      });
+    });
+    const drop = document.getElementById("import-drop");
+    if (drop) {
+      ["dragenter", "dragover"].forEach((evt) => {
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          drop.classList.add("is-drag");
+        });
+      });
+      ["dragleave", "drop"].forEach((evt) => {
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          drop.classList.remove("is-drag");
+        });
+      });
+      drop.addEventListener("drop", (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) beginImportFromFile(file);
+      });
+    }
     const listFile = document.getElementById("list-file");
     if (listFile) listFile.addEventListener("change", () => {
       const file = listFile.files && listFile.files[0];
       if (!file) return;
-      if (isSpreadsheetFile(file)) {
-        importListXlsx(file).finally(() => {
-          listFile.value = "";
-        });
-        return;
-      }
-      readFile(file, (text) => {
-        ui.listPaste = text;
-        importList(text);
+      beginImportFromFile(file).finally(() => {
         listFile.value = "";
       });
     });
@@ -1794,33 +2082,181 @@
     });
   }
 
-  function importList(text) {
-    const rows = parseTable(text);
-    return commitSupplyImport(rows, "粘贴/文本");
-  }
-
-  async function importListXlsx(file) {
-    try {
-      const buf = await file.arrayBuffer();
-      const rows = await parseXlsxBuffer(buf);
-      return commitSupplyImport(rows, `xlsx:${file.name}`);
-    } catch (err) {
-      console.error(err);
-      toast(err?.message || "xlsx 读取失败");
+  function applyImportMatrix(matrix, sourceLabel, imagesByExcelRow) {
+    const PI = window.ProductImport;
+    if (!PI) {
+      toast("导入模块未加载");
       return false;
     }
-  }
-
-  function commitSupplyImport(rows, source) {
+    const { headers, rows } = PI.headersAndRows(matrix);
     if (!rows.length) {
       toast("没有读到产品行");
       return false;
     }
-    state.supply = rows.concat(state.supply);
-    audit("导入产品列表", `${rows.length} 行 · ${source}`);
-    save();
-    toast(`已导入 ${rows.length} 个产品`);
+    const { mapping, unmatched } = PI.autoMapHeaders(headers);
+    ui.importSourceLabel = sourceLabel;
+    ui.importHeaders = headers;
+    ui.importRows = rows;
+    ui.importMapping = mapping;
+    ui.importUnmatched = unmatched;
+    ui.importImagesByRow = imagesByExcelRow || {};
+    ui.importDrafts = [];
+    ui.importStep = 2;
+    ui.importOpen = true;
+    render();
     return true;
+  }
+
+  async function beginImportFromFile(file) {
+    if (ui.importBusy) return false;
+    ui.importBusy = true;
+    try {
+      const name = String(file.name || "file");
+      if (isSpreadsheetFile(file)) {
+        const buf = await file.arrayBuffer();
+        if (typeof XLSX === "undefined") throw new Error("缺少 XLSX 库");
+        const wb = XLSX.read(buf, { type: "array", cellDates: true });
+        const { imgs, anchorMap } = await loadXlsxEmbeddedImages(buf);
+        const matrix = [];
+        let imagesByExcelRow = {};
+        wb.SheetNames.forEach((sn, sheetIdx) => {
+          const sheet = wb.Sheets[sn];
+          if (!sheet) return;
+          const part = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+          if (!matrix.length) {
+            matrix.push(...part);
+            imagesByExcelRow = anchorMap[sheetIdx] || {};
+          } else if (part.length > 1) {
+            matrix.push(...part.slice(1));
+          }
+        });
+        const hasAnchor = Object.keys(imagesByExcelRow).length > 0;
+        if (!hasAnchor && imgs.length) {
+          // sequential fallback applied later in drafts via excel row keys 1..n
+          imgs.forEach((img, i) => {
+            if (!imagesByExcelRow[i + 1]) imagesByExcelRow[i + 1] = img.data;
+          });
+        }
+        return applyImportMatrix(matrix, `文件:${name}`, imagesByExcelRow);
+      }
+      const text = await file.text();
+      ui.listPaste = text;
+      const matrix = window.ProductImport.matrixFromText(text);
+      return applyImportMatrix(matrix, `文件:${name}`, {});
+    } catch (err) {
+      console.error(err);
+      toast(err?.message || "文件读取失败");
+      return false;
+    } finally {
+      ui.importBusy = false;
+    }
+  }
+
+  function beginImportFromPaste() {
+    const text = ui.listPaste || document.getElementById("list-paste")?.value || "";
+    const matrix = window.ProductImport.matrixFromText(text);
+    return applyImportMatrix(matrix, "粘贴文本", {});
+  }
+
+  function buildImportPreview() {
+    const PI = window.ProductImport;
+    ui.importDrafts = PI.buildDrafts({
+      headers: ui.importHeaders,
+      rows: ui.importRows,
+      mapping: ui.importMapping,
+      imagesByExcelRow: ui.importImagesByRow,
+      existingSupply: state.supply,
+    });
+    ui.importStep = 4;
+    render();
+  }
+
+  function commitImportBatch() {
+    const selected = ui.importDrafts.filter((d) => d.selected && d.check_status !== "不可导入");
+    if (!selected.length) return toast("没有可入库的产品");
+
+    const before = state.supply.slice();
+    const batchId = uid("batch");
+    const at = new Date().toISOString();
+    const added = [];
+    const skipped = [];
+
+    try {
+      for (const d of selected) {
+        const link = (d.product_url || "").toLowerCase();
+        if (link) {
+          const exists = state.supply.find(
+            (p) => String(p.link1688 || p.product_url || "").toLowerCase() === link,
+          );
+          if (exists) {
+            skipped.push({ draft_id: d.draft_id, reason: "duplicate_link", product_id: exists.product_id || exists.id });
+            continue;
+          }
+        }
+        const productId = uid("pid");
+        const row = {
+          id: uid("row"),
+          product_id: productId,
+          title: d.product_name,
+          image: d.image || "",
+          detail_images: d.detail_images || [],
+          link1688: d.product_url || "",
+          product_url: d.product_url || "",
+          shop: d.supplier_name || "未填店铺",
+          supplier_url: d.supplier_url || "",
+          price: d.price == null ? 0 : d.price,
+          source_category: d.category || "",
+          craft: d.craft || "未标注",
+          material: d.material || "",
+          specs: d.specs || "",
+          moq: d.moq || "",
+          sales: d.sales || 0,
+          ship_from: d.ship_from || "",
+          weight: d.weight || "",
+          package_size: d.package_size || "",
+          dropship: d.dropship || "待确认",
+          customization: d.customization || "待确认",
+          offer_id: d.sku || productId,
+          tags: "",
+          l1: "",
+          l2: "",
+          l3: guessL3(d.product_name, d.category || ""),
+          fit: fitOf(d.product_name, d.category || ""),
+          verify_status: d.image ? (d.checks.some((c) => c.level === "warn") ? "待核实" : "待核实") : "待补充",
+          image_status: d.image_status || (d.image ? "有图" : "待补充"),
+          import_batch_id: batchId,
+          import_at: at,
+          import_source: ui.importSourceLabel,
+          raw_import: d.raw,
+          unmapped_raw: d.unmapped_raw,
+        };
+        state.supply.unshift(row);
+        added.push({ product_id: productId, title: row.title });
+      }
+
+      state.importBatches = state.importBatches || [];
+      state.importBatches.unshift({
+        id: batchId,
+        at,
+        source: ui.importSourceLabel,
+        added: added.length,
+        skipped: skipped.length,
+        skipped_detail: skipped,
+        total_drafts: ui.importDrafts.length,
+      });
+      state.importBatches = state.importBatches.slice(0, 40);
+      audit("批次导入产品总库", `${batchId} · 新增 ${added.length} · 跳过 ${skipped.length}`);
+      save();
+      resetImportWizard();
+      ui.importOpen = false;
+      toast(`已入库 ${added.length} 个产品${skipped.length ? `，跳过重复 ${skipped.length}` : ""}`);
+      return true;
+    } catch (err) {
+      console.error(err);
+      state.supply = before;
+      toast("入库失败，未写入半截数据");
+      return false;
+    }
   }
 
   function parseIntake(text) {
@@ -1876,7 +2312,37 @@
       navigator.clipboard?.writeText(el.getAttribute("data-text") || "").catch(() => {});
       return toast("已复制草稿，请人工发送");
     }
-    if (act === "import-list") return importList(ui.listPaste || document.getElementById("list-paste")?.value || "");
+    if (act === "import-open") {
+      ui.importOpen = true;
+      ui.importStep = 1;
+      return render();
+    }
+    if (act === "import-close") {
+      resetImportWizard();
+      ui.importOpen = false;
+      return render();
+    }
+    if (act === "import-parse-paste") return beginImportFromPaste();
+    if (act === "import-step") {
+      const step = Number(el.getAttribute("data-step") || "1");
+      ui.importStep = step;
+      return render();
+    }
+    if (act === "import-build-preview") return buildImportPreview();
+    if (act === "import-select-all") {
+      ui.importDrafts.forEach((d) => {
+        d.selected = d.check_status !== "不可导入";
+      });
+      return render();
+    }
+    if (act === "import-commit") {
+      commitImportBatch();
+      return render();
+    }
+    if (act === "toggle-filters") {
+      ui.filtersOpen = !ui.filtersOpen;
+      return render();
+    }
     if (act === "parse-intake") return parseIntake(ui.intakePaste || document.getElementById("intake-paste")?.value || "");
     if (act === "intake-import") {
       const row = state.intakeRows.find((r) => r.id === id);
