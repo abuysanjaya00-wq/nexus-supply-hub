@@ -2,7 +2,7 @@
 
 纯 HTML / CSS / JS，无需 Node、无需 Vercel。业务数据保存在当前浏览器的 `localStorage`。
 
-侧栏已按六大工作区重组（第一阶段）。映射与验收见 `docs/NAV_PHASE1.md`。旧路由仍可访问；导航隐藏不等于功能删除。
+侧栏已精简为：**选品中心**、**产品总库**、**Catalog Pro 画册**。配色对齐 Catalog Pro 蓝色（`#1976d2`）。旧路由仍可访问；导航隐藏不等于功能删除。
 
 Catalog Pro 在 Hub 内：`#/hub/partner-catalog/pro`。
 
