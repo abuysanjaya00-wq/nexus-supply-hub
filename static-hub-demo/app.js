@@ -998,7 +998,7 @@
         <div class="import-launcher-row">
           <div>
             <h3>批量导入产品</h3>
-            <p class="muted wrap-text">支持 XLSX / XLS / CSV / TXT、粘贴 Excel、拖拽上传。导入先进入批次预览，人工确认后才写入产品总库；旧产品不会被覆盖。</p>
+            <p class="muted wrap-text">支持 XLSX / XLS / CSV / TXT、粘贴 Excel、拖拽上传；可一次选择多个文档合并导入。导入先进入批次预览，人工确认后才写入产品总库；旧产品不会被覆盖。</p>
           </div>
           <button type="button" class="btn" data-act="import-open">打开导入工作台</button>
         </div>
@@ -1010,9 +1010,9 @@
     if (ui.importStep === 1) {
       body = `<div class="import-drop" id="import-drop" tabindex="0">
           <p><strong>拖拽文件到此处</strong>，或选择文件 / 粘贴表格</p>
-          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt；粘贴时请包含表头行。</p>
+          <p class="muted wrap-text">支持 .xlsx .xls .csv .txt；可一次多选多个文件合并导入。粘贴时请包含表头行。</p>
           <div class="row import-actions">
-            <label class="btn">选择文件<input id="list-file" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/plain,text/csv" hidden /></label>
+            <label class="btn">选择文件（可多选）<input id="list-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/plain,text/csv" hidden /></label>
           </div>
         </div>
         <label class="field">粘贴 Excel / CSV 文本
@@ -1988,15 +1988,15 @@
         });
       });
       drop.addEventListener("drop", (e) => {
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file) beginImportFromFile(file);
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length) beginImportFromFiles(files);
       });
     }
     const listFile = document.getElementById("list-file");
     if (listFile) listFile.addEventListener("change", () => {
-      const file = listFile.files && listFile.files[0];
-      if (!file) return;
-      beginImportFromFile(file).finally(() => {
+      const files = listFile.files;
+      if (!files || !files.length) return;
+      beginImportFromFiles(files).finally(() => {
         listFile.value = "";
       });
     });
@@ -2074,48 +2074,137 @@
     return true;
   }
 
-  async function beginImportFromFile(file) {
-    if (ui.importBusy) return false;
-    ui.importBusy = true;
-    try {
-      const name = String(file.name || "file");
-      if (isSpreadsheetFile(file)) {
-        const buf = await file.arrayBuffer();
-        if (typeof XLSX === "undefined") throw new Error("缺少 XLSX 库");
-        const wb = XLSX.read(buf, { type: "array", cellDates: true });
-        const { imgs, anchorMap } = await loadXlsxEmbeddedImages(buf);
-        const matrix = [];
-        let imagesByExcelRow = {};
-        wb.SheetNames.forEach((sn, sheetIdx) => {
-          const sheet = wb.Sheets[sn];
-          if (!sheet) return;
-          const part = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
-          if (!matrix.length) {
-            matrix.push(...part);
-            imagesByExcelRow = anchorMap[sheetIdx] || {};
-          } else if (part.length > 1) {
-            matrix.push(...part.slice(1));
-          }
-        });
-        const hasAnchor = Object.keys(imagesByExcelRow).length > 0;
-        if (!hasAnchor && imgs.length) {
-          // sequential fallback applied later in drafts via excel row keys 1..n
-          imgs.forEach((img, i) => {
-            if (!imagesByExcelRow[i + 1]) imagesByExcelRow[i + 1] = img.data;
+  async function readImportFileParts(file) {
+    const name = String(file?.name || "file");
+    if (isSpreadsheetFile(file)) {
+      const buf = await file.arrayBuffer();
+      if (typeof XLSX === "undefined") throw new Error("缺少 XLSX 库");
+      const wb = XLSX.read(buf, { type: "array", cellDates: true });
+      const { imgs, anchorMap } = await loadXlsxEmbeddedImages(buf);
+      const matrix = [];
+      let imagesByExcelRow = {};
+      wb.SheetNames.forEach((sn, sheetIdx) => {
+        const sheet = wb.Sheets[sn];
+        if (!sheet) return;
+        const part = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+        if (!matrix.length) {
+          matrix.push(...part);
+          imagesByExcelRow = { ...(anchorMap[sheetIdx] || {}) };
+        } else if (part.length > 1) {
+          const base = Math.max(0, matrix.length - 1);
+          matrix.push(...part.slice(1));
+          const sheetImgs = anchorMap[sheetIdx] || {};
+          Object.keys(sheetImgs).forEach((rowKey) => {
+            const r = Number(rowKey);
+            if (!Number.isFinite(r)) return;
+            imagesByExcelRow[base + r] = sheetImgs[rowKey];
           });
+        }
+      });
+      const hasAnchor = Object.keys(imagesByExcelRow).length > 0;
+      if (!hasAnchor && imgs.length) {
+        imgs.forEach((img, i) => {
+          if (!imagesByExcelRow[i + 1]) imagesByExcelRow[i + 1] = img.data;
+        });
+      }
+      return { matrix, imagesByExcelRow, name };
+    }
+    const text = await file.text();
+    return {
+      matrix: window.ProductImport.matrixFromText(text),
+      imagesByExcelRow: {},
+      name,
+    };
+  }
+
+  async function beginImportFromFile(file) {
+    return beginImportFromFiles(file ? [file] : []);
+  }
+
+  /** Merge one or many spreadsheet/text files into a single import batch. */
+  async function beginImportFromFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return false;
+    if (ui.importBusy) return false;
+    const PI = window.ProductImport;
+    if (!PI) {
+      toast("导入模块未加载");
+      return false;
+    }
+
+    ui.importBusy = true;
+    render();
+    try {
+      if (files.length === 1) {
+        const { matrix, imagesByExcelRow, name } = await readImportFileParts(files[0]);
+        if (files[0] && !isSpreadsheetFile(files[0])) {
+          try { ui.listPaste = await files[0].text(); } catch { /* ignore */ }
         }
         return applyImportMatrix(matrix, `文件:${name}`, imagesByExcelRow);
       }
-      const text = await file.text();
-      ui.listPaste = text;
-      const matrix = window.ProductImport.matrixFromText(text);
-      return applyImportMatrix(matrix, `文件:${name}`, {});
+
+      const fieldKeys = PI.TARGET_FIELDS.map((f) => f.key).filter((k) => k && k !== "_skip");
+      const fieldLabels = fieldKeys.map((k) => (PI.TARGET_FIELDS.find((f) => f.key === k) || {}).label || k);
+      const mergedRows = [];
+      const mergedImages = {};
+      const sourceNames = [];
+      let failures = 0;
+      let emptyFiles = 0;
+
+      for (const file of files) {
+        try {
+          const { matrix, imagesByExcelRow, name } = await readImportFileParts(file);
+          const { headers, rows } = PI.headersAndRows(matrix);
+          if (!rows.length) {
+            emptyFiles += 1;
+            continue;
+          }
+          const { mapping } = PI.autoMapHeaders(headers);
+          const fieldToIdx = {};
+          Object.entries(mapping).forEach(([ck, field]) => {
+            if (!field || field === "_skip") return;
+            fieldToIdx[field] = Number(ck.replace(/^c/, ""));
+          });
+          sourceNames.push(name);
+          rows.forEach((cols, i) => {
+            const excelRow = i + 1;
+            const out = fieldKeys.map((fk) => {
+              const idx = fieldToIdx[fk];
+              return idx == null ? "" : (cols[idx] ?? "");
+            });
+            mergedRows.push(out);
+            const newExcelRow = mergedRows.length;
+            if (imagesByExcelRow && imagesByExcelRow[excelRow]) {
+              mergedImages[newExcelRow] = imagesByExcelRow[excelRow];
+            }
+          });
+        } catch (err) {
+          console.error(err);
+          failures += 1;
+        }
+      }
+
+      if (!mergedRows.length) {
+        toast(
+          failures || emptyFiles
+            ? `未能读到产品行（失败 ${failures}，空文件 ${emptyFiles}）`
+            : "没有读到产品行",
+        );
+        return false;
+      }
+
+      const matrix = [fieldLabels, ...mergedRows];
+      const label = `多文件:${sourceNames.length}个${failures ? `·失败${failures}` : ""}${emptyFiles ? `·空${emptyFiles}` : ""}`;
+      const ok = applyImportMatrix(matrix, label, mergedImages);
+      if (ok) toast(`已合并 ${sourceNames.length} 个文件 · ${mergedRows.length} 行`);
+      return ok;
     } catch (err) {
       console.error(err);
       toast(err?.message || "文件读取失败");
       return false;
     } finally {
       ui.importBusy = false;
+      render();
     }
   }
 
