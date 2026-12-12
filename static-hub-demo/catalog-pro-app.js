@@ -1925,6 +1925,100 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     }
   }
 
+  /**
+   * Import Hub 产品总库 (supply) rows into Catalog Pro without wiping existing items.
+   * Dedupes by hub_product_id, 1688 link, then title/price/image fingerprint.
+   */
+  function importFromHubSupply(rows, opts) {
+    opts = opts || {};
+    if (!Array.isArray(rows) || !rows.length) return { added: 0, skipped: 0, total: parsedItems.length };
+
+    // Ensure persistence layer is loaded even if Catalog Pro UI is not open.
+    if (!booted) {
+      try { loadState(); } catch (e) { /* ignore */ }
+      ensureUncategorized();
+    } else {
+      try { loadState(); } catch (e) { /* ignore */ }
+    }
+
+    pushUndo("从产品总库同步");
+    let seq = parsedItems.reduce((m, it) => Math.max(m, num(it._seq, 0)), 0);
+    const existingHub = new Set(parsedItems.map((i) => String(i.hub_product_id || "")).filter(Boolean));
+    const existingLinks = new Set(
+      parsedItems.map((i) => String(i.link1688 || "").trim().toLowerCase()).filter(Boolean),
+    );
+
+    const candidates = [];
+    let preSkip = 0;
+    rows.forEach((p) => {
+      const title = String(p.title || "").trim();
+      if (!title) {
+        preSkip += 1;
+        return;
+      }
+      const hubId = String(p.product_id || p.id || "").trim();
+      let link = String(p.link1688 || p.product_url || "").trim();
+      if (link.startsWith("//")) link = "https:" + link;
+      if (hubId && existingHub.has(hubId)) {
+        preSkip += 1;
+        return;
+      }
+      if (link && existingLinks.has(link.toLowerCase())) {
+        preSkip += 1;
+        return;
+      }
+
+      const catRaw =
+        String(p.source_category || "").trim()
+        || [p.l1, p.l2, p.l3].filter(Boolean).join("/")
+        || "";
+      const { l1, l2 } = autoCategorize(title, catRaw);
+      const price = num(p.dropship_price, 0) || num(p.price, 0);
+      let weightKg = 0;
+      if (p.weight) weightKg = parseWeight(p.weight);
+      const volumeCm3 = weightKg > 0 ? Math.max(50, (weightKg * 1000) / 0.3) : 0;
+
+      const it = {
+        title,
+        categoryL1: l1,
+        categoryL2: l2,
+        rawPrice: price,
+        src: safeSrc(p.image || ""),
+        link1688: link,
+        weightKg,
+        dimsCm: null,
+        volumeCm3,
+        customPrices: {},
+        desc: String(p.tags || "").trim(),
+        _seq: ++seq,
+        hub_product_id: hubId,
+      };
+      candidates.push(it);
+      if (hubId) existingHub.add(hubId);
+      if (link) existingLinks.add(link.toLowerCase());
+    });
+
+    const { added, skipped } = dedupeAndAppend(candidates);
+    saveItems(true);
+    saveTree();
+
+    if (booted && root) {
+      const paste = $cpro("pasteZone");
+      const preview = $cpro("preview");
+      if (paste) paste.style.display = "none";
+      if (preview) preview.style.display = "block";
+      try {
+        renderCategories();
+        renderPages();
+      } catch (e) { /* UI may be mid-remount */ }
+      if (!opts.silent) {
+        toast(`产品总库同步：新增 ${added}，跳过 ${skipped + preSkip}`, added ? "ok" : "warn", 4000);
+      }
+    }
+
+    return { added, skipped: skipped + preSkip, total: parsedItems.length };
+  }
+
   Object.assign(window, {
     A,
     addMainCategory,
@@ -2010,6 +2104,7 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
 
   window.CatalogPro = {
     mount,
+    importFromHubSupply,
     click(id) {
       const el = $cpro(id);
       if (el) el.click();

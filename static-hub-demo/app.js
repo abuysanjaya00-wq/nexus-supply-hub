@@ -1218,8 +1218,12 @@
     <section class="panel">
       <div class="import-workbench-head">
         <h3>产品总库 · ${filtered.length}/${state.supply.length}</h3>
-        <button type="button" class="btn ghost small mobile-only" data-act="toggle-filters">${ui.filtersOpen ? "收起筛选" : "展开筛选"}</button>
+        <div class="row import-actions" style="margin:0">
+          <button type="button" class="btn" data-act="sync-catalog-pro">同步到 Catalog Pro</button>
+          <button type="button" class="btn ghost small mobile-only" data-act="toggle-filters">${ui.filtersOpen ? "收起筛选" : "展开筛选"}</button>
+        </div>
       </div>
+      <p class="muted wrap-text">入库确认后会自动写入 Catalog Pro 画册；也可点「同步到 Catalog Pro」把当前总库产品补进画册（按 Product_ID / 1688 链接去重，不覆盖已有画册商品）。</p>
       <div class="supply-filters ${ui.filtersOpen ? "is-open" : ""}" id="supply-filters">
         <label class="field">搜索<input id="product-q" value="${esc(ui.productQ)}" /></label>
         <label class="field">三级类目<select id="product-l3">${opt([...l3s, "未归类"].filter((v, i, a) => a.indexOf(v) === i), ui.productL3)}</select></label>
@@ -2214,7 +2218,7 @@
           unmapped_raw: d.unmapped_raw,
         };
         state.supply.unshift(row);
-        added.push({ product_id: productId, title: row.title });
+        added.push(row);
       }
 
       state.importBatches = state.importBatches || [];
@@ -2230,9 +2234,23 @@
       state.importBatches = state.importBatches.slice(0, 40);
       audit("批次导入产品总库", `${batchId} · 新增 ${added.length} · 跳过 ${skipped.length}`);
       save();
+
+      let catalogMsg = "";
+      if (added.length && window.CatalogPro && typeof window.CatalogPro.importFromHubSupply === "function") {
+        try {
+          const sync = window.CatalogPro.importFromHubSupply(added, { silent: true });
+          catalogMsg = `；Catalog Pro 新增 ${sync.added}${sync.skipped ? `、跳过 ${sync.skipped}` : ""}`;
+          audit("同步 Catalog Pro", `新增 ${sync.added} · 跳过 ${sync.skipped}`);
+          save();
+        } catch (syncErr) {
+          console.error(syncErr);
+          catalogMsg = "；Catalog Pro 同步失败（总库已保存）";
+        }
+      }
+
       resetImportWizard();
       ui.importOpen = false;
-      toast(`已入库 ${added.length} 个产品${skipped.length ? `，跳过重复 ${skipped.length}` : ""}`);
+      toast(`已入库 ${added.length} 个产品${skipped.length ? `，跳过重复 ${skipped.length}` : ""}${catalogMsg}`);
       return true;
     } catch (err) {
       console.error(err);
@@ -2325,6 +2343,21 @@
     if (act === "toggle-filters") {
       ui.filtersOpen = !ui.filtersOpen;
       return render();
+    }
+    if (act === "sync-catalog-pro") {
+      if (!window.CatalogPro || typeof window.CatalogPro.importFromHubSupply !== "function") {
+        return toast("Catalog Pro 未加载");
+      }
+      if (!state.supply.length) return toast("产品总库为空");
+      try {
+        const sync = window.CatalogPro.importFromHubSupply(state.supply, { silent: true });
+        audit("同步 Catalog Pro", `新增 ${sync.added} · 跳过 ${sync.skipped} · 画册共 ${sync.total}`);
+        save();
+        return toast(`已同步到 Catalog Pro：新增 ${sync.added}，跳过 ${sync.skipped}，画册共 ${sync.total}`);
+      } catch (err) {
+        console.error(err);
+        return toast("同步 Catalog Pro 失败");
+      }
     }
     if (act === "parse-intake") return parseIntake(ui.intakePaste || document.getElementById("intake-paste")?.value || "");
     if (act === "intake-import") {
