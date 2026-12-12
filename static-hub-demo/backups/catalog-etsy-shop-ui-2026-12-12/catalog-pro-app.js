@@ -1129,10 +1129,18 @@ function shortSupplierLabel(name) {
   const s = String(name || '').trim();
   if (!s) return s;
   if (s === '__unlabeled__') return '未标注供应商';
-  // "金华市金东区宸赫饰品厂" → "宸赫饰品厂"
-  const afterRegion = s.match(/(?:省|市|区|县)([\u4e00-\u9fffA-Za-z0-9]{2,}(?:饰品厂|工艺厂|制品厂|加工厂|工厂|馆|商行|公司|工作室|店))$/);
-  if (afterRegion && afterRegion[1] && afterRegion[1] !== s) return afterRegion[1];
-  const factory = s.match(/([\u4e00-\u9fffA-Za-z0-9]{2,6}(?:饰品厂|工艺厂|制品厂|加工厂|工厂))$/);
+  // "金华市金东区宸赫饰品厂" → take text after the last 省/市/区/县 → "宸赫饰品厂"
+  const regionMarks = ['区', '县', '市', '省'];
+  let cut = -1;
+  for (let i = 0; i < regionMarks.length; i += 1) {
+    const at = s.lastIndexOf(regionMarks[i]);
+    if (at > cut) cut = at;
+  }
+  if (cut >= 0 && cut < s.length - 1) {
+    const rest = s.slice(cut + 1).trim();
+    if (rest.length >= 2 && rest.length < s.length) return rest;
+  }
+  const factory = s.match(/([\u4e00-\u9fffA-Za-z0-9]{2,8}(?:饰品厂|工艺厂|制品厂|加工厂|工厂))$/);
   if (factory && factory[1] && factory[1].length < s.length) return factory[1];
   if (s.length > 14) return `…${s.slice(-12)}`;
   return s;
