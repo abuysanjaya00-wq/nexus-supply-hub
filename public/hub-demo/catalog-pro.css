@@ -504,6 +504,12 @@
   #catalog-pro-root .etsy-sale { color: #258635; font-weight: 800; font-size: 15px; }
   #catalog-pro-root .etsy-was { color: #9ca3af; text-decoration: line-through; font-size: 12.5px; }
   #catalog-pro-root .etsy-off { color: #9ca3af; font-size: 12.5px; }
+  #catalog-pro-root .etsy-drop-cost {
+    margin-top: 4px; font-size: 12px; color: #64748b; line-height: 1.35;
+  }
+  #catalog-pro-root .etsy-drop-cost strong {
+    color: #d93025; font-weight: 800; font-variant-numeric: tabular-nums;
+  }
   #catalog-pro-root .etsy-empty { color: #94a3b8; padding: 24px 0; }
   #catalog-pro-root .sr-only {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;

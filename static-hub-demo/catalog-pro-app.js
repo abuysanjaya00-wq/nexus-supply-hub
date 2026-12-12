@@ -2378,11 +2378,13 @@ function renderItemCardHtml(item, idx, bg) {
         </div>`;
 }
 
-/** Etsy storefront listing card: square photo, title, sale price + strikethrough + % off. */
+/** Etsy storefront listing card: square photo, retail + MSRP, plus dropship cost. */
 function renderEtsyListingCardHtml(item, idx, ord) {
   const p = calcPricing(item, APP_CFG);
-  const sale = num(p.drop, 0) > 0 ? num(p.drop) : num(p.retail);
-  const was = num(p.msrp, 0) > sale ? num(p.msrp) : (num(p.retail, 0) > sale ? num(p.retail) : 0);
+  const retail = num(p.retail, 0);
+  const drop = num(p.drop, 0);
+  const sale = retail > 0 ? retail : drop;
+  const was = num(p.msrp, 0) > sale ? num(p.msrp) : 0;
   const offPct = was > 0 ? Math.max(1, Math.round((1 - sale / was) * 100)) : 0;
   const seqNo = num(ord, 0) > 0 ? Math.floor(num(ord)) : (num(item && item._seq, 0) > 0 ? Math.floor(num(item._seq)) : (idx + 1));
   const img = item.src
@@ -2400,6 +2402,7 @@ function renderEtsyListingCardHtml(item, idx, ord) {
       ${was ? `<span class="etsy-was">$${fmt(was)}</span>` : ''}
       ${offPct ? `<span class="etsy-off">(${offPct}% off)</span>` : ''}
     </div>
+    <div class="etsy-drop-cost">一件代发成本价 <strong>$${fmt(drop)}</strong></div>
   </article>`;
 }
 
