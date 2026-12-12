@@ -260,9 +260,9 @@ const UNDO_LIMIT = 25;
 /** Catalog view: category browse vs Etsy-style shop plan */
 let catalogViewMode = 'category'; // 'category' | 'shops'
 let currentShopId = 'all';
-let shopPlan = { version: 3, maxPerShop: 200, builtAt: '', shops: [] };
-/** v8: shops grouped by supply chain / supplier — one supplier per shop family. */
-const LS_SHOP_PLAN = 'b2b_shop_plan_v8';
+let shopPlan = { version: 4, maxPerShop: 200, builtAt: '', shops: [] };
+/** v9: shops grouped by title-analyzed product theme (Etsy niche). */
+const LS_SHOP_PLAN = 'b2b_shop_plan_v9';
 const SHOP_MAX_PRODUCTS = 200;
 
 /* ---------- Toast ---------- */
@@ -364,24 +364,106 @@ function supplierOfItem(it) {
   );
 }
 
-/**
- * Shop assortment key: same supply chain / supplier stays in one shop.
- * Different suppliers never share a shop.
- */
 function shopSupplierOfItem(it) {
   const labelZh = supplierOfItem(it);
   return { key: labelZh, labelZh, supplier: labelZh };
 }
 
-/** English-ish shop label from supplier name. */
+/**
+ * Title → product niche for Etsy shop planning.
+ * Order matters: more specific product keywords first.
+ */
+const SHOP_TITLE_THEMES = [
+  { key: 'christmas-decor', zh: '圣诞装饰', en: 'Christmas Decor', kw: /圣诞|圣诞节|Christmas|Xmas|圣誕|树裙|树顶|圣诞树|网纱|花环|花圈|铃铛装饰|雪人|麋鹿|姜饼/i },
+  { key: 'halloween-decor', zh: '万圣节装饰', en: 'Halloween Decor', kw: /万圣节|Halloween|南瓜灯|骷髅|鬼节|蝙蝠装饰/i },
+  { key: 'necklace-jewelry', zh: '项链吊坠', en: 'Necklace & Pendant', kw: /项链|吊坠|项坠|锁骨链|颈链|古巴链|pendant|necklace|choker/i },
+  { key: 'earrings', zh: '耳环耳钉', en: 'Earrings', kw: /耳环|耳钉|耳坠|耳饰|earring/i },
+  { key: 'bracelet-ring', zh: '手链戒指', en: 'Bracelet & Ring', kw: /手链|手镯|手环|戒指|指环|bracelet|bangle|ring\b/i },
+  { key: 'keychain', zh: '钥匙扣挂件', en: 'Keychain Charms', kw: /钥匙扣|钥匙链|挂件|包包挂|钥匙圈|keychain|key\s*ring|charm/i },
+  { key: 'wall-decor', zh: '墙饰挂画', en: 'Wall Decor', kw: /墙贴|墙饰|挂画|门牌|门挂|壁画|墙面|wall\s*art|wall\s*decor|plaque/i },
+  { key: 'home-textile', zh: '家纺布艺', en: 'Home Textiles', kw: /抱枕|枕套|毯|窗帘|桌布|餐垫|毛巾|浴帘|cushion|pillow|blanket|towel/i },
+  { key: 'kitchen-dining', zh: '餐饮厨具', en: 'Kitchen & Dining', kw: /马克杯|杯垫|开瓶器|饭盒|砧板|厨|餐具|mug|coaster|kitchen|cutlery/i },
+  { key: 'garden-outdoor', zh: '庭院户外', en: 'Garden & Outdoor', kw: /花园旗|风铃|园艺|庭院|户外|garden|wind\s*chime|yard/i },
+  { key: 'pet-goods', zh: '宠物用品', en: 'Pet Goods', kw: /宠物|狗|猫|宠粮|牵引|pet\b|dog\b|cat\b|puppy|kitten/i },
+  { key: 'bags-wallets', zh: '包袋钱包', en: 'Bags & Wallets', kw: /钱包|手提包|斜挎|收纳包|帆布袋|箱包|wallet|handbag|tote|purse/i },
+  { key: 'apparel', zh: '服装配饰', en: 'Apparel', kw: /T恤|卫衣|帽子|围巾|服饰|shirt|hoodie|cap\b|scarf|apparel/i },
+  { key: 'phone-tech', zh: '手机配件', en: 'Phone Accessories', kw: /手机壳|手机支架|充电|耳机套|phone\s*case|phone\s*stand/i },
+  { key: 'stationery', zh: '办公文具', en: 'Stationery', kw: /笔记本|贴纸|笔筒|书签|文具|notebook|sticker|stationery/i },
+  { key: 'party-gifts', zh: '派对礼品', en: 'Party & Gifts', kw: /礼品袋|礼品盒|气球|横幅|派对|邀请函|party|gift\s*bag|banner/i },
+  { key: 'toys-games', zh: '玩具游戏', en: 'Toys & Games', kw: /玩具|拼图|积木|玩偶|toy|puzzle|plush/i },
+  { key: 'beauty', zh: '美妆个护', en: 'Beauty & Care', kw: /美妆|护肤|化妆|镜子|beauty|skincare|makeup|cosmetic/i },
+  { key: 'auto', zh: '汽摩用品', en: 'Auto Accessories', kw: /车载|汽车|摩托|车用|auto|car\s*access/i },
+];
+
+function inferShopThemeFromTitle(title) {
+  const text = String(title || '').trim();
+  if (!text) {
+    return { key: 'uncategorized', zh: '未识别品类', en: 'Unsorted Finds', matched: false };
+  }
+  for (const t of SHOP_TITLE_THEMES) {
+    if (t.kw.test(text)) {
+      return { key: t.key, zh: t.zh, en: t.en, matched: true };
+    }
+  }
+  // Fallback: reuse catalog auto-categorize L2 as a coarse shop niche.
+  try {
+    const cat = autoCategorize(text, '');
+    if (cat && cat.l2 && cat.l2 !== '未分类' && cat.l2 !== '默认') {
+      return {
+        key: `cat-${cat.l1}-${cat.l2}`,
+        zh: cat.l2,
+        en: categoryToShopEnglish(cat.l2),
+        matched: true,
+      };
+    }
+  } catch (e) { /* autoCategorize may be declared later; ignore */ }
+  return { key: 'uncategorized', zh: '未识别品类', en: 'Unsorted Finds', matched: false };
+}
+
+function shopThemeOfItem(it) {
+  if (it && it.shop_theme_key && it.shop_theme_zh) {
+    return {
+      key: it.shop_theme_key,
+      zh: it.shop_theme_zh,
+      en: it.shop_theme_en || supplierToShopEnglish(it.shop_theme_zh),
+      matched: it.shop_theme_key !== 'uncategorized',
+    };
+  }
+  return inferShopThemeFromTitle(it && it.title);
+}
+
+/** English-ish shop label from supplier name (legacy helper). */
 function supplierToShopEnglish(labelZh) {
-  if (!labelZh || labelZh === '未标注供应链') return 'Unassigned Supply';
+  if (!labelZh || labelZh === '未标注供应链' || labelZh === '未识别品类') return 'Unsorted Finds';
   if (/^[A-Za-z0-9 .,&'/-]+$/.test(labelZh)) {
     return /shop|studio|store|supply/i.test(labelZh) ? labelZh : `${labelZh} Shop`;
   }
-  // Keep a short readable EN wrapper; Chinese name stays in nameZh.
+  const map = {
+    '圣诞装饰': 'Christmas Decor',
+    '万圣节装饰': 'Halloween Decor',
+    '项链吊坠': 'Necklace & Pendant',
+    '耳环耳钉': 'Earrings',
+    '手链戒指': 'Bracelet & Ring',
+    '钥匙扣挂件': 'Keychain Charms',
+    '墙饰挂画': 'Wall Decor',
+    '家纺布艺': 'Home Textiles',
+    '餐饮厨具': 'Kitchen & Dining',
+    '庭院户外': 'Garden & Outdoor',
+    '宠物用品': 'Pet Goods',
+    '包袋钱包': 'Bags & Wallets',
+    '服装配饰': 'Apparel',
+    '手机配件': 'Phone Accessories',
+    '办公文具': 'Stationery',
+    '派对礼品': 'Party & Gifts',
+    '玩具游戏': 'Toys & Games',
+    '美妆个护': 'Beauty & Care',
+    '汽摩用品': 'Auto Accessories',
+    '珠宝手表': 'Jewelry & Watches',
+    '家居装饰': 'Home Decor',
+  };
+  if (map[labelZh]) return map[labelZh];
   const short = labelZh.length > 18 ? `${labelZh.slice(0, 16)}…` : labelZh;
-  return `${short} Supply`;
+  return `${short} Shop`;
 }
 
 function categoryToShopEnglish(labelZh) {
@@ -393,40 +475,43 @@ function craftToShopEnglish(craft) {
 }
 
 function shopSlug(label, part) {
-  const base = String(label || 'supply')
+  const base = String(label || 'theme')
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 28) || 'supply';
+    .slice(0, 28) || 'theme';
   return `shop-${base}-${part}`;
 }
 
 /**
- * Split catalog items into Etsy-style shops by supply chain:
- * same supplier together; different suppliers never mix.
- * Each shop capped at maxPerShop (default 200).
+ * Split catalog items into Etsy shops by title-analyzed product theme.
+ * Same product niche → same shop; different niches do not mix.
  */
-function groupItemsIntoShopsBySupplier(items, maxPerShop) {
+function groupItemsIntoShopsByTitleTheme(items, maxPerShop) {
   const max = Math.max(1, Number(maxPerShop) || SHOP_MAX_PRODUCTS);
   const groups = new Map();
   (items || []).forEach((it, idx) => {
-    const sup = shopSupplierOfItem(it);
-    if (!groups.has(sup.key)) groups.set(sup.key, { sup, list: [] });
-    groups.get(sup.key).list.push({ it, idx });
+    const theme = shopThemeOfItem(it);
+    if (!groups.has(theme.key)) groups.set(theme.key, { theme, list: [] });
+    groups.get(theme.key).list.push({ it, idx });
   });
 
   const keys = [...groups.keys()].sort((a, b) => {
-    if (a === '未标注供应链') return 1;
-    if (b === '未标注供应链') return -1;
+    if (a === 'uncategorized') return 1;
+    if (b === 'uncategorized') return -1;
     return groups.get(b).list.length - groups.get(a).list.length
-      || groups.get(a).sup.labelZh.localeCompare(groups.get(b).sup.labelZh, 'zh');
+      || groups.get(a).theme.zh.localeCompare(groups.get(b).theme.zh, 'zh');
   });
 
   const shops = [];
   keys.forEach((key) => {
-    const { sup, list: raw } = groups.get(key);
+    const { theme, list: raw } = groups.get(key);
     const list = raw.slice().sort((a, b) => {
-      // Keep same-category items adjacent within a supplier shop.
+      // Within a theme shop: keep same supplier together, then category.
+      const sa = supplierOfItem(a.it);
+      const sb = supplierOfItem(b.it);
+      const sCmp = sa.localeCompare(sb, 'zh');
+      if (sCmp) return sCmp;
       const ca = `${a.it.categoryL1 || ''}|${a.it.categoryL2 || ''}`;
       const cb = `${b.it.categoryL1 || ''}|${b.it.categoryL2 || ''}`;
       const cCmp = ca.localeCompare(cb, 'zh');
@@ -437,19 +522,22 @@ function groupItemsIntoShopsBySupplier(items, maxPerShop) {
     for (let p = 0; p < parts; p += 1) {
       const slice = list.slice(p * max, (p + 1) * max);
       const part = p + 1;
-      const en = supplierToShopEnglish(sup.labelZh);
+      const en = theme.en || supplierToShopEnglish(theme.zh);
       const pad = String(part).padStart(2, '0');
-      const nameEn = parts > 1 ? `${en} ${pad}` : en;
+      const nameEn = parts > 1 ? `${en} Shop ${pad}` : `${en} Shop`;
       const nameZh = parts > 1
-        ? `${sup.labelZh} · 店铺 ${part}/${parts}`
-        : `${sup.labelZh} · Etsy 店铺`;
+        ? `${theme.zh} · 店铺 ${part}/${parts}`
+        : `${theme.zh} · Etsy 店铺`;
       shops.push({
-        id: shopSlug(sup.labelZh, part),
-        supplier: sup.labelZh,
-        categoryKey: sup.key,
-        categoryL1: '',
-        categoryL2: '',
-        craft: sup.labelZh, // legacy short label
+        id: shopSlug(theme.key || theme.zh, part),
+        themeKey: theme.key,
+        themeZh: theme.zh,
+        themeEn: en,
+        supplier: '',
+        categoryKey: theme.key,
+        categoryL1: theme.zh,
+        categoryL2: theme.zh,
+        craft: theme.zh,
         part,
         parts,
         nameEn,
@@ -463,18 +551,24 @@ function groupItemsIntoShopsBySupplier(items, maxPerShop) {
   return shops;
 }
 
-/** @deprecated alias — shops are supplier/supply-chain based now */
+/** @deprecated alias — prefer title-theme grouping */
+function groupItemsIntoShopsBySupplier(items, maxPerShop) {
+  return groupItemsIntoShopsByTitleTheme(items, maxPerShop);
+}
+
+/** @deprecated alias */
 function groupItemsIntoShopsByCategory(items, maxPerShop) {
-  return groupItemsIntoShopsBySupplier(items, maxPerShop);
+  return groupItemsIntoShopsByTitleTheme(items, maxPerShop);
 }
 
 /** @deprecated alias */
 function groupItemsIntoShopsByCraft(items, maxPerShop) {
-  return groupItemsIntoShopsBySupplier(items, maxPerShop);
+  return groupItemsIntoShopsByTitleTheme(items, maxPerShop);
 }
 
 function shopCategoryOfItem(it) {
-  return shopSupplierOfItem(it);
+  const t = shopThemeOfItem(it);
+  return { key: t.key, labelZh: t.zh, l1: t.zh, l2: t.zh };
 }
 
 function saveShopPlan() {
@@ -495,8 +589,15 @@ function rebuildShopPlan(opts) {
   enrichCraftFromHubSupply();
   enrichSupplierFromHubSupply();
   normalizeItemCategories();
+  // Analyze each title into a product niche before grouping shops.
+  parsedItems.forEach((it) => {
+    const theme = inferShopThemeFromTitle(it && it.title);
+    it.shop_theme_key = theme.key;
+    it.shop_theme_zh = theme.zh;
+    it.shop_theme_en = theme.en;
+  });
   const max = Number(opts.maxPerShop) || SHOP_MAX_PRODUCTS;
-  const shops = groupItemsIntoShopsBySupplier(parsedItems, max);
+  const shops = groupItemsIntoShopsByTitleTheme(parsedItems, max);
   // Persist shop assignment onto items for export stability.
   parsedItems.forEach((it) => {
     delete it.shop_id;
@@ -507,16 +608,16 @@ function rebuildShopPlan(opts) {
     shop.itemIndexes.forEach((idx) => {
       const it = parsedItems[idx];
       if (!it) return;
-      if (shop.supplier && shop.supplier !== '未标注供应链') {
-        it.supplier = shop.supplier;
-      }
+      it.shop_theme_key = shop.themeKey || it.shop_theme_key;
+      it.shop_theme_zh = shop.themeZh || it.shop_theme_zh;
+      it.shop_theme_en = shop.themeEn || it.shop_theme_en;
       it.shop_id = shop.id;
       it.shop_name = shop.nameZh;
       it.shop_name_en = shop.nameEn;
     });
   });
   shopPlan = {
-    version: 3,
+    version: 4,
     maxPerShop: max,
     builtAt: new Date().toISOString(),
     shops: shops.map(({ itemIndexes, ...rest }) => rest),
@@ -641,7 +742,7 @@ function planEtsyShops() {
   const preview = $cpro('preview');
   if (paste) paste.style.display = 'none';
   if (preview) preview.style.display = 'block';
-  toast(`已按供应链拆成 ${plan.shops.length} 个 Etsy 店铺（同供应链同店，不混货源，每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
+  toast(`已按标题分析拆成 ${plan.shops.length} 个 Etsy 店铺（同品类同店，每店最多 ${plan.maxPerShop} 款）`, 'ok', 4500);
 }
 
 function switchShop(id) {
@@ -670,8 +771,8 @@ function renderShopPlanList() {
     </div>
     <span class="shop-plan-count">${s.count}/${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}</span>
   </button>`).join('');
-  html += `<div class="shop-plan-hint">规则：同一供应链/供应商进同一店，不同供应链不混店；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆成 Shop 01 / 02… 店内按类目相邻排列。导出 PDF 时每店先封面再产品页。</div>
-  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按供应链规划</button>`;
+  html += `<div class="shop-plan-hint">规则：根据商品标题识别品类（如项链、圣诞装饰、钥匙扣）后分店；同品类同店、不同品类不混；超过 ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS} 款自动拆分。店内再按供应链/类目相邻排列。导出 PDF 时每店先封面再产品页。</div>
+  <button type="button" class="shop-plan-rebuild" onclick="planEtsyShops()">重新按标题分析规划</button>`;
   host.innerHTML = html;
 }
 
@@ -689,13 +790,13 @@ function buildShopCoverHtml(shop, opts) {
       <h1 class="shop-cover-title">${esc(shop.nameEn)}</h1>
       <p class="shop-cover-sub">${esc(shop.nameZh)}</p>
       <div class="shop-cover-meta">
-        <span>Supply / 供应链：${esc(shop.supplier || shop.craft || shop.nameZh)}</span>
+        <span>Theme / 品类：${esc(shop.themeZh || shop.craft || shop.nameZh)}</span>
         <span>${shop.count} listings</span>
         <span>Cap ${shopPlan.maxPerShop || SHOP_MAX_PRODUCTS}/shop</span>
         ${shop.parts > 1 ? `<span>Part ${shop.part}/${shop.parts}</span>` : ''}
       </div>
       <div class="shop-cover-grid">${thumbs || '<div class="shop-cover-thumb empty">Empty</div>'}</div>
-      <p class="shop-cover-foot">Same-supplier assortment · ready for Etsy-style album PDF</p>
+      <p class="shop-cover-foot">Title-analyzed assortment · ready for Etsy-style album PDF</p>
     </div>
   </section>`;
 }
@@ -729,7 +830,7 @@ function buildShopCatalogHtml(shopsOrId, opts) {
       sections.push(`<section class="sheet">
         <header class="sheet-head">
           <strong>${esc(shop.nameEn)}</strong>
-          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.supplier || shop.craft || '')}</span>
+          <span>${brand} · ${pageNo}/${pageTotal} · ${esc(shop.themeEn || shop.themeZh || shop.craft || '')}</span>
         </header>
         <div class="catalog-grid">${cards}</div>
       </section>`);
@@ -3268,7 +3369,7 @@ function hardReset() {
   pushUndo('清空数据');
   parsedItems = [];
   localStorage.removeItem(LS_ITEMS);
-  shopPlan = { version: 3, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
+  shopPlan = { version: 4, maxPerShop: SHOP_MAX_PRODUCTS, builtAt: '', shops: [] };
   try { localStorage.removeItem(LS_SHOP_PLAN); } catch (e) {}
   currentCategory = 'All'; currentSubCategory = 'All'; openCategory = null;
   currentShopId = 'all';
@@ -3642,6 +3743,9 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     groupItemsIntoShopsByCraft,
     groupItemsIntoShopsByCategory,
     groupItemsIntoShopsBySupplier,
+    groupItemsIntoShopsByTitleTheme,
+    inferShopThemeFromTitle,
+    shopThemeOfItem,
     shopCategoryOfItem,
     shopSupplierOfItem,
     supplierOfItem,
