@@ -5344,13 +5344,30 @@ function capitalizeTranslated(t) {
 function isBadTranslation(text) {
   const s = String(text || '').trim();
   if (!s) return true;
-  if (/MYMEMORY\s*WARNING/i.test(s)) return true;
+  if (/MYMEMORY/i.test(s)) return true;
   if (/USED ALL AVAILABLE FREE TRANSLATIONS/i.test(s)) return true;
+  if (/AVAILABLE FREE TRANSLATIONS/i.test(s)) return true;
+  if (/ADDITIONAL PAYMENT REQUIRED/i.test(s)) return true;
   if (/mymemory\.translated\.net/i.test(s)) return true;
+  if (/translated\.net/i.test(s) && /WARNING|QUOTA|LIMIT/i.test(s)) return true;
   if (/QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR|PLEASE SELECT TWO/i.test(s)) return true;
-  if (/\b(QUOTA|RATE[\s_-]?LIMIT|TOO MANY REQUESTS|HTTP\s*429)\b/i.test(s) && /TRANSLAT/i.test(s)) return true;
-  if (/^ERROR\b/i.test(s) && s.length < 120) return true;
-  if (/^WARNING\b/i.test(s) && s.length < 200) return true;
+  if (/\b(QUOTA|RATE[\s_-]?LIMIT|TOO MANY REQUESTS|HTTP\s*429)\b/i.test(s)) return true;
+  if (/GOOGLE\s*TRANSLATE/i.test(s) && /ERROR|FAIL|LIMIT/i.test(s)) return true;
+  if (/^ERROR\b/i.test(s) && s.length < 160) return true;
+  if (/^WARNING\b/i.test(s) && s.length < 240) return true;
+  return false;
+}
+
+/** Too-short / junk English leftovers like "ins 0005" after stripping Chinese. */
+function isWeakEnglishTitle(text) {
+  const t = String(text || '').trim();
+  if (!t) return true;
+  if (t.length < 12) return true;
+  if (/^(ins|diy|sku|item|product|new|hot|sale)\s*[\d_-]*$/i.test(t)) return true;
+  if (/^[\d\s._-]+$/.test(t)) return true;
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.length === 1 && t.length < 18) return true;
+  if (words.length <= 2 && /\d{3,}/.test(t) && t.length < 18) return true;
   return false;
 }
 
@@ -5359,6 +5376,8 @@ function acceptTranslation(src, raw) {
   if (!r || r === String(src || '').trim()) return null;
   if (titleHasChinese(r)) return null;
   if (isBadTranslation(r)) return null;
+  // Chinese → "ins 0005" style junk is not an acceptable product title.
+  if (titleHasChinese(src) && isWeakEnglishTitle(r)) return null;
   return r;
 }
 
@@ -5517,11 +5536,20 @@ function forceEnglishTitle(item, idx) {
   if (!item) return false;
   const cur = String(item.title || '').trim();
   const bad = isBadTranslation(cur);
-  if (!titleHasChinese(cur) && !bad) return false;
+  const weak = isWeakEnglishTitle(cur);
+  if (!titleHasChinese(cur) && !bad && !weak) return false;
   if (titleHasChinese(cur) && !item.titleZh) item.titleZh = cur;
-  const stripped = bad ? '' : stripChineseFromTitle(cur);
-  let next = stripped.length >= 8 ? stripped : englishFallbackTitle(item, idx);
-  if (titleHasChinese(next) || !next || isBadTranslation(next)) next = englishFallbackTitle(item, idx);
+  // Never keep stripped leftovers like "ins 0005" — prefer niche fallback from titleZh.
+  let next = englishFallbackTitle(item, idx);
+  if (!bad && !titleHasChinese(cur)) {
+    const stripped = stripChineseFromTitle(cur);
+    if (stripped.length >= 12 && !isWeakEnglishTitle(stripped) && !isBadTranslation(stripped)) {
+      next = stripped;
+    }
+  }
+  if (titleHasChinese(next) || !next || isBadTranslation(next) || isWeakEnglishTitle(next)) {
+    next = englishFallbackTitle(item, idx);
+  }
   item.title = next;
   return true;
 }
@@ -5529,10 +5557,12 @@ function forceEnglishTitle(item, idx) {
 function displayProductTitle(it) {
   const t = String((it && it.title) || '').trim();
   if (!t) return 'Untitled';
-  if (isBadTranslation(t)) return 'Untitled item';
+  if (isBadTranslation(t) || isWeakEnglishTitle(t)) {
+    try { return englishFallbackTitle(it, 0); } catch (e) { return 'Untitled item'; }
+  }
   if (!titleHasChinese(t)) return t;
   const stripped = stripChineseFromTitle(t);
-  return stripped.length >= 4 ? stripped : 'Translating…';
+  return stripped.length >= 12 && !isWeakEnglishTitle(stripped) ? stripped : 'Translating…';
 }
 
 /**
@@ -5620,12 +5650,14 @@ async function autoTranslateItems(items, opts) {
   return { ok, forced, merged };
 }
 
-/** Scrub titles that already stored API quota warnings from earlier buggy runs. */
+/** Scrub titles that already stored API quota warnings / weak junk from earlier runs. */
 function scrubBadTranslationTitles() {
   let n = 0;
   parsedItems.forEach((it, idx) => {
     if (!it) return;
-    if (isBadTranslation(it.title)) {
+    // Leave real Chinese for enforceEnglishOnlyTitles (API then fallback).
+    if (titleHasChinese(it.title)) return;
+    if (isBadTranslation(it.title) || isWeakEnglishTitle(it.title)) {
       forceEnglishTitle(it, idx);
       n += 1;
     }
