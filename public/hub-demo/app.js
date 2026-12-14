@@ -2698,6 +2698,7 @@
           shop: d.supplier_name || "未填店铺",
           supplier_url: d.supplier_url || "",
           price: d.price == null ? 0 : d.price,
+          price_raw: d.price_raw == null ? "" : String(d.price_raw),
           list_price: d.list_price == null ? "" : d.list_price,
           dropship_price: d.dropship_price == null ? "" : d.dropship_price,
           source_category: d.category || cats.source_category || "",

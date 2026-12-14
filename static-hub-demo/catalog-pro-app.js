@@ -10,7 +10,7 @@
     return root.querySelector("#" + CSS.escape(id));
   }
 
-  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planSupplierShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 标题英文化</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"ghost\" onclick=\"dedupeCatalogInPlace()\">🧹 去重</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"ghost\" onclick=\"selectAllChineseScan(true)\">勾选全部中文</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"selectAllChineseScan(false)\">取消勾选</button>\n    <button type=\"button\" class=\"danger\" onclick=\"deleteSelectedScanItems()\">删除已勾选</button>\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除全部疑似水印/中文</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <details class=\"product-info-fold\" id=\"productInfoFold\">\n        <summary>📦 产品信息（供应商 / 工艺）</summary>\n        <div class=\"edit-attr-area\" style=\"margin-top:8px;\">\n          <label>🏪 供应商 / 商家</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n          </div>\n          <div class=\"attr-hint\">不在目录卡片上展示；点供应商目录或搜索可筛同一供应链</div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <label>🧵 工艺</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalCraft\" placeholder=\"工艺（可选）\" onchange=\"saveCraft()\" onblur=\"saveCraft()\">\n          </div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <button type=\"button\" class=\"btn-save-cat\" onclick=\"openShipChannelForModalItem()\">✈️ 为此供应商配置物流公式</button>\n          <div class=\"attr-hint\">打开参数设置中的物流价格通道，可按供应链设置不同计重与档位</div>\n        </div>\n      </details>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
+  const TEMPLATE = "<div id=\"loadingOverlay\">\n  <div class=\"spinner\"></div>\n  <div id=\"loadingText\">正在处理，请稍候…</div>\n  <div id=\"loadingSubText\">正在解析数据并智能归类</div>\n</div>\n<div id=\"toastBox\"></div>\n\n<!-- ================= 工具栏 ================= -->\n<div class=\"toolbar\">\n  <div class=\"left\">\n    <span class=\"brand\">JURESO</span>\n    <button class=\"ghost mobile-drawer-btn\" onclick=\"toggleDrawer()\">☰ 菜单</button>\n    <button class=\"ghost\" onclick=\"setCatalogViewMode('category')\">📁 类目</button>\n    <button class=\"sku\" onclick=\"openSkuTable()\">📋 SKU表</button>\n    <button class=\"ghost\" onclick=\"openSupplierDirectory()\">🏪 供应商目录</button>\n    <button class=\"shops\" onclick=\"planSupplierShops()\">🏬 店铺规划</button>\n    <button class=\"ghost\" onclick=\"scanLogoWatermarks()\">🔍 扫中文/水印</button>\n    <button class=\"excel\" onclick=\"window.CatalogPro.click('excelInput')\">📂 导入表格</button>\n    <input type=\"file\" id=\"excelInput\" accept=\".xlsx,.xls\" multiple hidden>\n    <button class=\"translate\" onclick=\"manualTranslate()\">🌐 标题英文化</button>\n    <button class=\"ghost\" onclick=\"window.CatalogPro.click('jsonInput')\">📥 导入存档</button>\n    <input type=\"file\" id=\"jsonInput\" accept=\".json\" multiple hidden>\n  </div>\n  <div class=\"right\">\n    <details class=\"settings-details\" id=\"settingsDetails\">\n      <summary>⚙️ 参数设置</summary>\n      <div class=\"config-wrap\" id=\"configWrap\"></div>\n    </details>\n    <button class=\"export-html\" onclick=\"saveAsHTML()\">💾 导出画册</button>\n    <button class=\"export-shops\" onclick=\"exportShopCatalog()\">🏪 导出店铺PDF</button>\n    <button class=\"export-json\" onclick=\"exportJSON()\">📦 导出存档</button>\n    <button class=\"ghost\" onclick=\"undo()\" id=\"undoBtn\" disabled title=\"Ctrl+Z\">↶ 撤销</button>\n    <button class=\"ghost\" onclick=\"dedupeCatalogInPlace()\">🧹 去重</button>\n    <button class=\"danger\" onclick=\"hardReset()\">清空</button>\n    <button onclick=\"printCatalog()\">🖨️ 打印/PDF</button>\n  </div>\n</div>\n\n<div class=\"drawer-mask\" id=\"drawerMask\" onclick=\"toggleDrawer()\"></div>\n\n<div class=\"app-container\">\n  <div class=\"sidebar\" id=\"sidebar\">\n    <div class=\"sidebar-header\">\n      <span id=\"sidebarModeLabel\">📁 产品类目</span>\n      <div class=\"sidebar-head-right\">\n        <span class=\"total-count\" id=\"totalCount\">0 款</span>\n        <button id=\"catEditBtn\" class=\"cat-edit-toggle\" onclick=\"toggleCatEdit()\">✏️ 编辑</button>\n      </div>\n    </div>\n    <div class=\"search-box\"><input type=\"text\" id=\"searchInput\" placeholder=\"🔍 搜索标题/类目/供应商…\" oninput=\"renderPages()\"></div>\n    <div class=\"category-list\" id=\"categoryList\"></div>\n    <div class=\"shop-plan-list\" id=\"supplierPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"shopPlanList\" style=\"display:none\"></div>\n    <div class=\"shop-plan-list\" id=\"skuSideList\" style=\"display:none\"></div>\n  </div>\n  <div class=\"main-content\">\n    <div class=\"paste-zone\" id=\"pasteZone\">\n      <textarea class=\"paste-area\" id=\"pasteArea\" placeholder=\"📋 直接从 Excel 复制表格粘贴到这里（需含表头：商品标题 / 图片地址 / 价格 / 宝贝链接 / 重量）…\"></textarea>\n      <div class=\"tips\">\n        💡 支持列名：商品标题、图片地址、代发价、宝贝链接、类目、供应商/店铺、重量(kg)、体积或尺寸<br>\n        💡 也可以点「导入表格」直接读 xlsx（会自动提取内嵌图片）；点「供应商目录」按供应链浏览；店铺规划按品类+材质拆分\n      </div>\n    </div>\n    <div class=\"preview-container\" id=\"preview\"></div>\n  </div>\n</div>\n\n<!-- ================= 水印/Logo 扫描结果 ================= -->\n<div class=\"logo-scan-panel\" id=\"logoScanPanel\" hidden>\n  <div class=\"logo-scan-head\">\n    <strong id=\"logoScanTitle\">中文文案 / 水印扫描</strong>\n    <button type=\"button\" class=\"ghost\" onclick=\"closeLogoScanPanel()\">关闭</button>\n  </div>\n  <p class=\"logo-scan-summary\" id=\"logoScanSummary\"></p>\n  <div class=\"logo-scan-actions\">\n    <button type=\"button\" class=\"ghost\" onclick=\"selectAllChineseScan(true)\">勾选全部中文</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"selectAllChineseScan(false)\">取消勾选</button>\n    <button type=\"button\" class=\"danger\" onclick=\"deleteSelectedScanItems()\">删除已勾选</button>\n    <button type=\"button\" class=\"danger\" onclick=\"deleteLogoFlaggedItems()\">删除全部疑似水印/中文</button>\n    <button type=\"button\" onclick=\"cropLogoFlaggedCorners()\">轻量去水印（裁四角）</button>\n    <button type=\"button\" class=\"ghost\" onclick=\"clearLogoFlags()\">清除标记</button>\n  </div>\n  <div class=\"logo-scan-list\" id=\"logoScanList\"></div>\n  <p class=\"logo-scan-note\">说明：优先扫描 Excel 内嵌图 / data URL。外链图若跨域无法读像素会标为「无法检测」。完整 AI 去水印需云端模型，当前提供删除与四角裁切。</p>\n</div>\n\n<!-- ================= 详情弹窗 ================= -->\n<div class=\"modal-overlay\" id=\"detailModal\" onclick=\"closeModal(event)\">\n  <div class=\"modal-content\" onclick=\"event.stopPropagation()\">\n    <button class=\"modal-close\" onclick=\"closeModal(event)\">×</button>\n    <div class=\"modal-img-box\" id=\"modalImgBox\"></div>\n    <div class=\"modal-info-box\">\n      <h2 id=\"modalTitle\"></h2>\n\n      <div class=\"edit-cat-area\">\n        <label>🏷️ 类目</label>\n        <div class=\"edit-cat-row\">\n          <select id=\"editCatL1\" onchange=\"updateSubCatOptions()\"></select>\n          <select id=\"editCatL2\"></select>\n        </div>\n        <button class=\"btn-save-cat\" onclick=\"saveCategoryChange()\">保存分类</button>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>📦 物流参数（影响成本核算）</label>\n        <div class=\"attr-row\">\n          <input type=\"number\" id=\"modalWeight\" step=\"0.01\" min=\"0\" placeholder=\"重量 kg\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalLen\" step=\"0.1\" min=\"0\" placeholder=\"长 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalWid\" step=\"0.1\" min=\"0\" placeholder=\"宽 cm\" onchange=\"saveItemAttr()\">\n          <input type=\"number\" id=\"modalHgt\" step=\"0.1\" min=\"0\" placeholder=\"高 cm\" onchange=\"saveItemAttr()\">\n        </div>\n        <div class=\"attr-hint\" id=\"attrHint\">填写重量与尺寸后，物流费和库位会自动匹配</div>\n      </div>\n\n      <div class=\"edit-attr-area\">\n        <label>💲 手工改价（留空 = 按公式自动计算）</label>\n        <div class=\"attr-row\" style=\"grid-template-columns:1fr 1fr;\">\n          <input type=\"number\" id=\"modalDropPrice\" step=\"0.01\" min=\"0\" placeholder=\"代发价 $\" onchange=\"saveCustomPrice()\">\n          <input type=\"number\" id=\"modalRetailPrice\" step=\"0.01\" min=\"0\" placeholder=\"零售价 $\" onchange=\"saveCustomPrice()\">\n        </div>\n        <div class=\"attr-hint\">改价后利润、佣金、平台费会自动重算；清空即恢复公式价</div>\n      </div>\n\n      <details class=\"product-info-fold\" id=\"productInfoFold\">\n        <summary>📦 产品信息（供应商 / 工艺）</summary>\n        <div class=\"edit-attr-area\" style=\"margin-top:8px;\">\n          <label>🏪 供应商 / 商家</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalSupplier\" placeholder=\"供应商名称（搜索同商家产品）\" onchange=\"saveSupplier()\" onblur=\"saveSupplier()\">\n          </div>\n          <div class=\"attr-hint\">不在目录卡片上展示；点供应商目录或搜索可筛同一供应链</div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <label>🧵 工艺</label>\n          <div class=\"attr-row\" style=\"grid-template-columns:1fr;\">\n            <input type=\"text\" id=\"modalCraft\" placeholder=\"工艺（可选）\" onchange=\"saveCraft()\" onblur=\"saveCraft()\">\n          </div>\n        </div>\n        <div class=\"edit-attr-area\">\n          <button type=\"button\" class=\"btn-save-cat\" onclick=\"openShipChannelForModalItem()\">✈️ 为此供应商配置物流公式</button>\n          <div class=\"attr-hint\">打开参数设置中的物流价格通道，可按供应链设置不同计重与档位</div>\n        </div>\n      </details>\n\n      <div class=\"edit-link-area\">\n        <label>🛒 1688 采购链接</label>\n        <div class=\"edit-link-row\">\n          <input type=\"text\" id=\"modal1688Link\" placeholder=\"粘贴 1688 链接…\" onblur=\"save1688Link()\">\n          <a id=\"modal1688Btn\" href=\"#\" target=\"_blank\" class=\"btn-go-1688\" style=\"display:none;\">前往采购</a>\n        </div>\n      </div>\n\n      <div class=\"modal-desc\" id=\"modalDesc\" contenteditable=\"true\" onblur=\"saveModalDesc()\" data-placeholder=\"商品描述…\"></div>\n\n      <div class=\"modal-price-box\" id=\"modalPriceBox\"></div>\n\n      <div class=\"modal-actions\">\n        <button class=\"btn-quote\" onclick=\"copyInquiry()\">📋 复制报价</button>\n        <button class=\"btn-etsy\" onclick=\"searchEtsy()\">🔍 Etsy 搜同款</button>\n      </div>\n    </div>\n  </div>\n</div>";
 
 
 /* ============================================================
@@ -397,8 +397,14 @@ let APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG));
 let undoStack = [];
 const UNDO_LIMIT = 25;
 
-/** Catalog view: category browse vs supplier directory vs Etsy-style shop plan */
-let catalogViewMode = 'category'; // 'category' | 'suppliers' | 'shops'
+/** Catalog view: category browse vs supplier directory vs Etsy-style shop plan vs internal SKU table */
+let catalogViewMode = 'category'; // 'category' | 'suppliers' | 'shops' | 'sku'
+let skuRows = [];
+let skuReport = null;
+let skuPage = 0;
+let skuFilter = 'all';
+const SKU_PAGE_SIZE = 40;
+const LS_SKU = 'b2b_sku_table_v1';
 let currentShopId = 'all';
 let currentSupplier = 'all';
 /** Supplier directory rail: collapsed by default; expand to browse supply chains. */
@@ -1435,20 +1441,25 @@ function itemsForShop(shop) {
 function setCatalogViewMode(mode) {
   if (mode === 'shops') catalogViewMode = 'shops';
   else if (mode === 'suppliers') catalogViewMode = 'suppliers';
+  else if (mode === 'sku') catalogViewMode = 'sku';
   else catalogViewMode = 'category';
   const label = $cpro('sidebarModeLabel');
   const catList = $cpro('categoryList');
   const shopList = $cpro('shopPlanList');
   const supplierList = $cpro('supplierPlanList');
+  const skuSide = $cpro('skuSideList');
   const editBtn = $cpro('catEditBtn');
   if (label) {
     label.textContent = catalogViewMode === 'shops'
       ? '🏬 Etsy 店铺规划'
-      : (catalogViewMode === 'suppliers' ? '🏪 供应商目录' : '📁 产品类目');
+      : (catalogViewMode === 'suppliers'
+        ? '🏪 供应商目录'
+        : (catalogViewMode === 'sku' ? '📋 SKU 产品表' : '📁 产品类目'));
   }
   if (catList) catList.style.display = catalogViewMode === 'category' ? '' : 'none';
   if (shopList) shopList.style.display = catalogViewMode === 'shops' ? '' : 'none';
   if (supplierList) supplierList.style.display = catalogViewMode === 'suppliers' ? '' : 'none';
+  if (skuSide) skuSide.style.display = catalogViewMode === 'sku' ? '' : 'none';
   if (editBtn) editBtn.style.display = catalogViewMode === 'category' ? '' : 'none';
   if (catalogViewMode === 'shops') {
     if (!shopPlan.shops.length || shopPlanExceedsCap(shopPlan)) {
@@ -1458,6 +1469,8 @@ function setCatalogViewMode(mode) {
   } else if (catalogViewMode === 'suppliers') {
     try { scrubJunkImportLabels(parsedItems); } catch (e) {}
     renderSupplierDirectory();
+  } else if (catalogViewMode === 'sku') {
+    renderSkuSide();
   } else {
     renderCategories();
   }
@@ -3208,6 +3221,7 @@ function loadState() {
       }
     } catch (e) {}
   } catch (e) { parsedItems = []; }
+  try { loadSkuTable(); } catch (e) {}
 }
 
 function deepMerge(base, patch) {
@@ -4077,15 +4091,22 @@ function detectColumns(headers) {
     }
     return -1;
   };
+  const findNot = (re, reject) => headers.findIndex((h) => {
+    const s = String(h || '');
+    return re.test(s) && !(reject && reject.test(s));
+  });
   return {
     titleIdx: find(/商品标题|产品标题|标题|品名|名称|Title|Product\s*Name/i, /Name/i),
-    priceIdx: find(/代发价|拿货价|成本价|进价|价格|售价|单价|Price|Cost/i),
+    priceIdx: findNot(/代发价|拿货价|成本价|进价|价格|售价|单价|Price|Cost/i, /SKU价|变体价|规格价|属性价/),
     imgIdx: find(/图片地址|图片链接|主图|图片|Image|Pic|Photo/i),
     catIdx: find(/一级类目|二级类目|类目|分类|Category/i),
     link1688Idx: find(/宝贝链接|1688链接|采购链接|货源链接|商品链接|详情链接|Product\s*URL|URL|链接/i),
     weightIdx: find(/重量|毛重|净重|Weight/i),
     volumeIdx: find(/体积|容量|Volume/i),
-    sizeIdx: find(/尺寸|规格|Size|Dimension/i),
+    sizeIdx: find(/尺寸|长宽高|包装尺寸|Size|Dimension/i),
+    specIdx: findNot(/规格|SKU信息|SKU规格|颜色分类|颜色|尺码|变体/i, /价格|价$|尺寸|体积|重量/),
+    skuIdx: findNot(/货号|SKU编码|商品编码|商家编码|规格编码|宝贝\s*ID|商品\s*ID|offer\s*id|^SKU$/i, /价|金额|价格|名称|标题/),
+    skuPriceIdx: find(/SKU价|变体价|规格价|属性价|SKU价格/i),
     craftIdx: find(/工艺|制作工艺|Craft|Technique|Process/i),
     supplierIdx: find(/供应商名称|供应商|厂家|工厂|店铺名|店铺|货源|供应链|Seller|Vendor|Supplier|Shop\s*Name|Store/i),
   };
@@ -4121,7 +4142,10 @@ function buildItem(row, cols, fallbackCat, meta) {
   const title = String(row[cols.titleIdx] ?? '').trim();
   if (!title) return null;
 
-  const price = parsePrice(row[cols.priceIdx]);
+  const mainPriceIdx = cols.priceIdx !== -1 ? cols.priceIdx : cols.skuPriceIdx;
+  const price = parsePrice(mainPriceIdx !== -1 ? row[mainPriceIdx] : '');
+  const priceRawCell = mainPriceIdx !== -1 ? row[mainPriceIdx] : '';
+  const skuPriceCell = cols.skuPriceIdx !== -1 ? row[cols.skuPriceIdx] : '';
 
   let src = '';
   if (cols.imgIdx !== -1) src = extractImg(row[cols.imgIdx]);
@@ -4136,6 +4160,15 @@ function buildItem(row, cols, fallbackCat, meta) {
   let weightKg = 0, dimsCm = null, volumeCm3 = 0;
   if (cols.weightIdx !== -1) weightKg = parseWeight(row[cols.weightIdx]);
   if (cols.sizeIdx !== -1) dimsCm = parseDims(row[cols.sizeIdx]);
+  let specText = '';
+  if (cols.specIdx !== -1) {
+    const rawSpec = row[cols.specIdx];
+    if (!dimsCm) {
+      const parsedDim = parseDims(rawSpec);
+      if (parsedDim) dimsCm = parsedDim;
+    }
+    if (!parseDims(rawSpec)) specText = String(rawSpec ?? '').trim();
+  }
   if (cols.volumeIdx !== -1) volumeCm3 = num(row[cols.volumeIdx], 0);
   if (!volumeCm3 && dimsCm) volumeCm3 = dimsCm[0] * dimsCm[1] * dimsCm[2];
   // 无尺寸但有重量 → 粗估体积（按常见密度 ~0.3 g/cm³ 的泡货估算）
@@ -4143,7 +4176,8 @@ function buildItem(row, cols, fallbackCat, meta) {
 
   const craftRaw = cols.craftIdx !== -1 ? String(row[cols.craftIdx] ?? '').trim() : '';
   const supplierRaw = cols.supplierIdx !== -1 ? String(row[cols.supplierIdx] ?? '').trim() : '';
-  return {
+  const skuCode = cols.skuIdx !== -1 ? String(row[cols.skuIdx] ?? '').trim() : '';
+  const item = {
     title,
     categoryL1: l1, categoryL2: l2,
     rawPrice: price,
@@ -4155,8 +4189,25 @@ function buildItem(row, cols, fallbackCat, meta) {
     craft: normalizeCraftName(craftRaw),
     supplier: normalizeSupplierName(supplierRaw),
     titleZh: titleHasChinese(title) ? title : '',
+    skuCode,
     _seq: meta.seq
   };
+  const offerRaw = String(skuPriceCell ?? '').trim() ? skuPriceCell : priceRawCell;
+  if (typeof CatalogSku !== 'undefined' && CatalogSku.annotateCatalogItem) {
+    CatalogSku.annotateCatalogItem(item, { priceRaw: offerRaw, specText, skuCode });
+    if (String(skuPriceCell ?? '').trim() && priceRawCell && String(priceRawCell) !== String(skuPriceCell)) {
+      const mainParsed = CatalogSku.parsePriceCell(priceRawCell);
+      if (mainParsed.range && !(item.skuOffers && item.skuOffers.length >= 2)) {
+        item.priceDetail = 'range';
+        item.priceRange = mainParsed.range;
+        item.priceRaw = String(priceRawCell).trim().slice(0, 500);
+      }
+    }
+  } else {
+    item.priceRaw = String(offerRaw ?? '');
+    item.specText = specText;
+  }
+  return item;
 }
 
 function normalizeTitleKey(title) {
@@ -4361,6 +4412,9 @@ function mergeDuplicateItems(a, b) {
   const wKeep = num(keep.weightKg, 0);
   const wOther = num(other.weightKg, 0);
   if (wOther > wKeep) keep.weightKg = wOther;
+  if (typeof CatalogSku !== 'undefined' && CatalogSku.mergeSkuMeta) {
+    CatalogSku.mergeSkuMeta(keep, other);
+  }
   try { delete keep._matchEn; } catch (e) { keep._matchEn = undefined; }
   return keep;
 }
@@ -4823,6 +4877,10 @@ function renderPages() {
 
   const previewEl = $cpro('preview');
   if (!previewEl) return;
+  if (catalogViewMode === 'sku') {
+    renderSkuBoard();
+    return;
+  }
   previewEl.style.setProperty('--cols', printCols);
 
   const PER_PAGE = printRows * printCols;
@@ -6206,6 +6264,224 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
 }
 
 
+  function loadSkuTable() {
+  try {
+    const raw = localStorage.getItem(LS_SKU);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    skuRows = data && Array.isArray(data.rows) ? data.rows : [];
+    skuReport = data && data.report ? data.report : null;
+  } catch (e) {
+    skuRows = [];
+    skuReport = null;
+  }
+}
+
+function saveSkuTable(silent) {
+  try {
+    localStorage.setItem(LS_SKU, JSON.stringify({
+      version: 1,
+      savedAt: new Date().toISOString(),
+      rows: skuRows,
+      report: skuReport,
+    }));
+    return true;
+  } catch (e) {
+    if (!silent) toast('SKU 表保存失败（本地存储可能已满）', 'err', 5000);
+    return false;
+  }
+}
+
+function renderSkuSide() {
+  const host = $cpro('skuSideList');
+  if (!host) return;
+  const missing = skuRows.filter((r) => !String(r && r.sku || '').trim()).length;
+  host.innerHTML = `<div class="sku-side-note">
+    <strong>内部 SKU 表</strong>
+    <p>一行一个变体，用来导出店小秘。采购参考价和来源 URL 只在这张表里，不会写进合作卖家画册、店铺 PDF 或打印页。</p>
+    <p>${skuRows.length} 行${missing ? ` · ${missing} 行缺 SKU` : ''}</p>
+  </div>`;
+}
+
+function openSkuTable() {
+  const paste = $cpro('pasteZone');
+  const preview = $cpro('preview');
+  if (paste) paste.style.display = 'none';
+  if (preview) preview.style.display = 'block';
+  setCatalogViewMode('sku');
+}
+
+function visibleSkuEntries() {
+  const q = ($cpro('searchInput')?.value || '').trim().toLowerCase();
+  return skuRows.map((row, index) => ({ row, index })).filter(({ row }) => {
+    if (!row) return false;
+    if (skuFilter === 'missing' && String(row.sku || '').trim()) return false;
+    if (skuFilter === 'blank-price' && row.purchasePriceRmb !== '' && row.purchasePriceRmb != null) return false;
+    if (!q || typeof CatalogSku === 'undefined') return true;
+    const hay = CatalogSku.COLUMN_KEYS.map((key) => row[key]).join(' ').toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+}
+
+function skuFieldHtml(row, index, key) {
+  const val = row[key] == null ? '' : row[key];
+  const wide = key === 'remark' || key === 'sourceUrl' || key === 'platformSku' || key === 'nameZh' || key === 'nameEn';
+  if (wide) {
+    return `<textarea onchange="updateSkuCell(${index},'${key}',this.value)">${esc(val)}</textarea>`;
+  }
+  const missing = key === 'sku' && !String(val).trim() ? ' class="sku-missing"' : '';
+  return `<input${missing} type="text" value="${esc(val)}" onchange="updateSkuCell(${index},'${key}',this.value)">`;
+}
+
+function renderSkuBoard() {
+  const previewEl = $cpro('preview');
+  if (!previewEl) return;
+  if (typeof CatalogSku === 'undefined') {
+    previewEl.innerHTML = '<div class="sku-board"><p>SKU 模块没有加载。</p></div>';
+    return;
+  }
+  const entries = visibleSkuEntries();
+  const pages = Math.max(1, Math.ceil(entries.length / SKU_PAGE_SIZE));
+  if (skuPage >= pages) skuPage = pages - 1;
+  if (skuPage < 0) skuPage = 0;
+  const slice = entries.slice(skuPage * SKU_PAGE_SIZE, (skuPage + 1) * SKU_PAGE_SIZE);
+  const head = CatalogSku.COLUMN_KEYS.map((key, i) => {
+    const label = CatalogSku.UI_LABELS[i] || key;
+    const title = CatalogSku.HEADERS[i] || label;
+    return `<th title="${esc(title)}">${esc(label)}</th>`;
+  }).join('');
+  const body = slice.map(({ row, index }) => {
+    const cells = CatalogSku.COLUMN_KEYS.map((key) => `<td>${skuFieldHtml(row, index, key)}</td>`).join('');
+    return `<tr>
+      <td class="sku-check"><input type="checkbox" class="sku-pick" data-sku-id="${esc(row.id)}"></td>
+      ${cells}
+    </tr>`;
+  }).join('');
+  const report = skuReport && skuReport.summary
+    ? `<pre class="sku-report">${esc(skuReport.summary)}</pre>`
+    : `<p class="sku-report sku-report-empty">从当前目录生成后，这里会说明哪些商品拆出了变体、哪些没有变体明细。</p>`;
+  const empty = entries.length
+    ? ''
+    : `<p class="sku-empty">${skuRows.length ? '当前筛选下没有 SKU 行。' : '还没有 SKU 行。点「从当前目录生成」用已导入商品建表。'}</p>`;
+  previewEl.innerHTML = `<div class="sku-board">
+    <div class="sku-toolbar">
+      <button type="button" onclick="generateSkuRowsFromCatalog()">从当前目录生成</button>
+      <button type="button" class="ghost" onclick="addSkuRow()">新增一行</button>
+      <button type="button" class="danger" onclick="deleteSelectedSkuRows()">删除勾选</button>
+      <button type="button" class="excel" onclick="exportSkuDianxiaomi()">导出店小秘</button>
+      <button type="button" class="ghost ${skuFilter === 'all' ? 'is-on' : ''}" onclick="setSkuFilter('all')">全部</button>
+      <button type="button" class="ghost ${skuFilter === 'missing' ? 'is-on' : ''}" onclick="setSkuFilter('missing')">缺 SKU</button>
+      <button type="button" class="ghost ${skuFilter === 'blank-price' ? 'is-on' : ''}" onclick="setSkuFilter('blank-price')">采购价为空</button>
+      <span class="sku-page-label">${entries.length} 行 · 第 ${skuPage + 1}/${pages} 页</span>
+      <button type="button" class="ghost" onclick="setSkuPage(-1)">上一页</button>
+      <button type="button" class="ghost" onclick="setSkuPage(1)">下一页</button>
+    </div>
+    ${report}
+    <div class="sku-scroll">
+      <table class="sku-table">
+        <thead><tr><th></th>${head}</tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+      ${empty}
+    </div>
+  </div>`;
+  renderSkuSide();
+}
+
+function updateSkuCell(index, field, value) {
+  const row = skuRows[index];
+  if (!row || typeof CatalogSku === 'undefined') return;
+  if (CatalogSku.COLUMN_KEYS.indexOf(field) === -1) return;
+  row[field] = value;
+  row.dirty = true;
+  saveSkuTable(true);
+}
+
+function setSkuFilter(mode) {
+  skuFilter = mode === 'missing' || mode === 'blank-price' ? mode : 'all';
+  skuPage = 0;
+  renderSkuBoard();
+}
+
+function setSkuPage(delta) {
+  skuPage += delta;
+  renderSkuBoard();
+}
+
+function addSkuRow() {
+  if (typeof CatalogSku === 'undefined') return toast('SKU 模块没有加载', 'err');
+  const row = CatalogSku.emptyRow();
+  row.id = 'sku-manual-' + Date.now();
+  row.dirty = true;
+  skuRows.push(row);
+  skuFilter = 'all';
+  skuPage = Math.max(0, Math.ceil(skuRows.length / SKU_PAGE_SIZE) - 1);
+  saveSkuTable();
+  if (catalogViewMode !== 'sku') openSkuTable();
+  else renderSkuBoard();
+}
+
+function deleteSelectedSkuRows() {
+  const picks = Array.from(document.querySelectorAll('#catalog-pro-root .sku-pick:checked'))
+    .map((el) => el.getAttribute('data-sku-id'))
+    .filter(Boolean);
+  if (!picks.length) return toast('请先勾选要删除的 SKU 行', 'warn');
+  if (!confirm(`删除勾选的 ${picks.length} 行？`)) return;
+  const drop = new Set(picks);
+  skuRows = skuRows.filter((row) => !drop.has(row.id));
+  saveSkuTable();
+  renderSkuBoard();
+}
+
+function generateSkuRowsFromCatalog() {
+  if (typeof CatalogSku === 'undefined') return toast('SKU 模块没有加载', 'err');
+  if (!parsedItems.length) return toast('请先导入或同步商品到目录', 'warn');
+  if (skuRows.length && !confirm('用当前目录重新生成 SKU 表？表里已经改过的内容会被覆盖。')) return;
+  const result = CatalogSku.rowsFromCatalogItems(parsedItems);
+  skuRows = result.rows;
+  skuReport = result.report;
+  skuPage = 0;
+  skuFilter = result.report.missingSku ? 'all' : 'all';
+  saveSkuTable();
+  openSkuTable();
+  const missing = result.report.missingSku || 0;
+  toast(
+    missing
+      ? `已生成 ${result.rows.length} 行。${missing} 行缺少 SKU，导出前要补上。`
+      : `已生成 ${result.rows.length} 行，可以导出店小秘表格。`,
+    missing ? 'warn' : 'ok',
+    5600,
+  );
+}
+
+async function exportSkuDianxiaomi() {
+  if (typeof CatalogSku === 'undefined') return toast('SKU 模块没有加载', 'err');
+  const check = CatalogSku.validateForExport(skuRows);
+  if (!check.ok) {
+    if ((check.errors || []).some((err) => err.code === 'sku')) skuFilter = 'missing';
+    skuPage = 0;
+    if (catalogViewMode !== 'sku') openSkuTable();
+    else renderSkuBoard();
+    toast(check.message, 'err', 8000);
+    return;
+  }
+  try {
+    const bytes = await CatalogSku.buildXlsx(check.rows);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `dianxiaomi-sku-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast(`已导出 ${check.rows.length} 行店小秘 SKU 表。表头与模板一致，文件里没有说明文本框。`, 'ok', 5200);
+  } catch (err) {
+    console.error(err);
+    toast(err && err.message ? err.message : '导出失败', 'err', 6000);
+  }
+}
+
   function mount(host) {
     if (!host) return;
     host.innerHTML = "<div id=\"catalog-pro-root\" class=\"catalog-pro-root\">" + TEMPLATE + "</div>";
@@ -6326,7 +6602,27 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
         source_file: importSource.replace(/^文件:/, "") || p.source_file || "",
         _seq: ++seq,
         hub_product_id: hubId,
+        material: String(p.material || "").trim(),
       };
+      if (typeof CatalogSku !== "undefined" && CatalogSku.annotateCatalogItem) {
+        let priceRaw = p.price_raw || p.priceRaw || "";
+        const rawBag = p.raw_import && typeof p.raw_import === "object" ? p.raw_import : null;
+        if (!priceRaw && rawBag) {
+          const keys = Object.keys(rawBag);
+          const key = keys.find((k) => /SKU价|变体价|规格价|SKU价格/.test(k))
+            || keys.find((k) => /代发价|拿货价|成本价|进价|价格/.test(k));
+          if (key) priceRaw = rawBag[key];
+        }
+        let specText = String(p.specs || "").trim();
+        if (CatalogSku.looksLikeDims && CatalogSku.looksLikeDims(specText)) specText = "";
+        const skuCode = String(p.baby_id || "").trim();
+        CatalogSku.annotateCatalogItem(it, {
+          priceRaw,
+          specText,
+          skuCode,
+          material: p.material || "",
+        });
+      }
       candidates.push(it);
       if (hubId) existingHub.add(hubId);
       if (link) existingLinks.add(link.toLowerCase());
@@ -6482,6 +6778,15 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     renderSupplierDirectory,
     switchSupplier,
     openSupplierDirectory,
+    openSkuTable,
+    generateSkuRowsFromCatalog,
+    exportSkuDianxiaomi,
+    addSkuRow,
+    deleteSelectedSkuRows,
+    updateSkuCell,
+    setSkuFilter,
+    setSkuPage,
+    renderSkuBoard,
     supplierLabelShort,
     toggleSupplierDirectoryRail,
     shortSupplierLabel,

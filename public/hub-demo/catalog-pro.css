@@ -26,6 +26,7 @@
   #catalog-pro-root .toolbar button.excel { background: #1e88e5; }
   #catalog-pro-root .toolbar button.translate { background: #10b981; }
   #catalog-pro-root .toolbar button.shops { background: #0f766e; }
+  #catalog-pro-root .toolbar button.sku { background: #9a3412; }
   #catalog-pro-root .toolbar button.export-json { background: #f57c00; }
   #catalog-pro-root .toolbar button.export-html { background: #8e24aa; }
   #catalog-pro-root .toolbar button.export-shops { background: #0f766e; }
@@ -489,7 +490,7 @@
       position: static !important; background: #fff !important;
     }
     #catalog-pro-root { display: block !important; width: 100% !important; }
-    #catalog-pro-root .toolbar, #catalog-pro-root .paste-zone, #catalog-pro-root .modal-overlay, #catalog-pro-root #loadingOverlay, #catalog-pro-root .delete-btn, #catalog-pro-root .sidebar, #catalog-pro-root .cat-edit-bar, #catalog-pro-root .mobile-drawer-btn, #catalog-pro-root .drawer-mask, #catalog-pro-root #toastBox { display: none !important; }
+    #catalog-pro-root .toolbar, #catalog-pro-root .paste-zone, #catalog-pro-root .modal-overlay, #catalog-pro-root #loadingOverlay, #catalog-pro-root .delete-btn, #catalog-pro-root .sidebar, #catalog-pro-root .cat-edit-bar, #catalog-pro-root .mobile-drawer-btn, #catalog-pro-root .drawer-mask, #catalog-pro-root #toastBox, #catalog-pro-root .sku-board { display: none !important; }
     #catalog-pro-root .app-container { display: block !important; overflow: visible !important; height: auto !important; max-height: none !important; }
     #catalog-pro-root .main-content { display: block !important; overflow: visible !important; height: auto !important; max-height: none !important; }
     #catalog-pro-root .preview-container { display: block !important; padding: 0 !important; height: auto !important; overflow: visible !important; }
@@ -706,3 +707,31 @@
   height: calc(100vh - 9rem);
 }
 #catalog-pro-root .app-container { min-height: 0; }
+
+  /* ================= 内部 SKU 表（不进入卖家画册） ================= */
+  #catalog-pro-root .sku-side-note { padding: 12px 14px 18px; color: #444; font-size: 12.5px; line-height: 1.45; }
+  #catalog-pro-root .sku-side-note strong { display: block; margin-bottom: 6px; color: #9a3412; }
+  #catalog-pro-root .sku-side-note p { margin: 0 0 8px; }
+  #catalog-pro-root .sku-board { padding: 12px 12px 28px; }
+  #catalog-pro-root .sku-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  #catalog-pro-root .sku-toolbar button { padding: 7px 12px; font-size: 13px; background: #111; color: #fff; border: none;
+    border-radius: 6px; cursor: pointer; font-weight: 600; }
+  #catalog-pro-root .sku-toolbar button.ghost { background: #fff; color: #475569; border: 1px solid #cbd5e1; }
+  #catalog-pro-root .sku-toolbar button.ghost.is-on { border-color: #9a3412; color: #9a3412; background: #fff7ed; }
+  #catalog-pro-root .sku-toolbar button.excel { background: #1e88e5; }
+  #catalog-pro-root .sku-toolbar button.danger { background: #fff; color: #d32f2f; border: 1px solid #ffcdd2; }
+  #catalog-pro-root .sku-page-label { font-size: 12px; color: #64748b; }
+  #catalog-pro-root .sku-report { white-space: pre-wrap; background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12;
+    border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; margin: 0 0 10px; }
+  #catalog-pro-root .sku-report-empty { background: #f8fafc; border-color: #e2e8f0; color: #64748b; }
+  #catalog-pro-root .sku-scroll { overflow: auto; max-height: calc(100vh - 280px); background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; }
+  #catalog-pro-root .sku-table { border-collapse: collapse; min-width: 2400px; font-size: 12px; }
+  #catalog-pro-root .sku-table th, #catalog-pro-root .sku-table td { border-bottom: 1px solid #eee; padding: 4px; vertical-align: top; }
+  #catalog-pro-root .sku-table th { position: sticky; top: 0; background: #fff7ed; z-index: 1; text-align: left; font-weight: 700; white-space: nowrap; }
+  #catalog-pro-root .sku-table th:first-child, #catalog-pro-root .sku-table td.sku-check { position: sticky; left: 0; background: #fff; z-index: 2; }
+  #catalog-pro-root .sku-table th:nth-child(2), #catalog-pro-root .sku-table td:nth-child(2) { position: sticky; left: 32px; background: #fff; z-index: 2; }
+  #catalog-pro-root .sku-table th:nth-child(2) { z-index: 3; background: #fff7ed; }
+  #catalog-pro-root .sku-table input, #catalog-pro-root .sku-table textarea { width: 140px; font: inherit; padding: 4px 6px; border: 1px solid #e5e7eb; border-radius: 4px; }
+  #catalog-pro-root .sku-table textarea { width: 180px; min-height: 48px; resize: vertical; }
+  #catalog-pro-root .sku-table input.sku-missing { border-color: #dc2626; background: #fef2f2; }
+  #catalog-pro-root .sku-empty { padding: 28px 16px; color: #64748b; }
