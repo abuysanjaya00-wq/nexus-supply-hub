@@ -3973,6 +3973,7 @@ function buildItem(row, cols, fallbackCat, meta) {
     desc: '',
     craft: normalizeCraftName(craftRaw),
     supplier: normalizeSupplierName(supplierRaw),
+    titleZh: titleHasChinese(title) ? title : '',
     _seq: meta.seq
   };
 }
@@ -3990,9 +3991,19 @@ function titleHasChinese(title) {
   return /[\u4e00-\u9fa5]/.test(String(title || ''));
 }
 
+function priceKey(it) {
+  return String(Math.round(num(it && it.rawPrice, 0) * 100) / 100);
+}
+
+function supplierKeyShort(it) {
+  return String(normalizeSupplierName(
+    (it && (it.supplier || it.supplier_name || it.shop || '')) || '',
+  )).slice(0, 40);
+}
+
 /** Image+price key — ignores title language so 中文/英文双胞胎 can merge. */
 function mediaFingerprint(it) {
-  const price = String(num(it && it.rawPrice, 0));
+  const price = priceKey(it);
   const img = String((it && it.src) || '');
   if (/^https?:\/\//i.test(img) || img.startsWith('//')) {
     const u = img
@@ -4008,26 +4019,101 @@ function mediaFingerprint(it) {
   return '';
 }
 
+/** Chinese original title key — survives after title is translated to English. */
+function titleZhMatchKey(zhTitle, it) {
+  const zh = normalizeTitleKey(zhTitle);
+  if (!zh || !titleHasChinese(zhTitle)) return '';
+  return 'Z|' + zh.slice(0, 80) + '|' + priceKey(it) + '|' + supplierKeyShort(it);
+}
+
 /**
- * Stable dedupe key. Prefer 1688 link / offer id, then image+price (no title).
- * Never use blob: URLs — they change every import. Title is last resort only.
+ * All keys that can identify the same product across re-imports / ZH↔EN titles.
+ * Re-importing an untranslated Chinese row must hit the existing English row.
  */
-function fingerprint(it) {
+function collectMatchKeys(it) {
+  if (!it) return [];
+  const keys = [];
   const link = String(it.link1688 || it.offer_id || it.product_id || it.item_id || '')
     .trim()
     .toLowerCase()
     .replace(/[?#].*$/, '');
-  if (link) return 'L|' + link.slice(0, 180);
+  if (link) keys.push('L|' + link.slice(0, 180));
 
   const media = mediaFingerprint(it);
-  if (media) return media;
+  if (media) keys.push(media);
 
-  const title = normalizeTitleKey(it.title);
-  const price = String(num(it.rawPrice, 0));
-  const sup = normalizeSupplierName(
-    (it && (it.supplier || it.supplier_name || it.shop || '')) || '',
-  );
-  return 'T|' + title + '|' + price + '|' + String(sup || '').slice(0, 40);
+  const zhStored = String(it.titleZh || '').trim();
+  const zhKey = titleZhMatchKey(zhStored, it);
+  if (zhKey) keys.push(zhKey);
+
+  const title = String(it.title || '').trim();
+  if (titleHasChinese(title)) {
+    const zk = titleZhMatchKey(title, it);
+    if (zk) keys.push(zk);
+  } else if (title) {
+    keys.push('E|' + normalizeTitleKey(title) + '|' + priceKey(it) + '|' + supplierKeyShort(it));
+  }
+  // Pre-translated English (from prepareItemsForDedupe) matches already-English catalog rows.
+  if (it._matchEn) {
+    keys.push('E|' + normalizeTitleKey(it._matchEn) + '|' + priceKey(it) + '|' + supplierKeyShort(it));
+  }
+
+  return Array.from(new Set(keys.filter(Boolean)));
+}
+
+/**
+ * Before dedupe: remember titleZh and pre-translate Chinese → English match key
+ * so re-importing an untranslated Excel hits the existing English product.
+ */
+async function prepareItemsForDedupe(items) {
+  const list = Array.isArray(items) ? items : [];
+  const need = list.filter((it) => it && titleHasChinese(it.title));
+  need.forEach((it) => {
+    if (!it.titleZh) it.titleZh = String(it.title || '').trim();
+  });
+  if (!need.length) return list;
+  try {
+    await fetchTranslationBatch(need.map((it) => String(it.title || '').trim()));
+  } catch (e) {}
+  need.forEach((it) => {
+    const zh = String(it.title || '').trim();
+    const en = translateCache.get(zh);
+    if (en && en !== zh) it._matchEn = en;
+  });
+  return list;
+}
+
+/**
+ * Primary dedupe key. Prefer 1688 link, then image+price, then titleZh, then title.
+ * Never use blob: URLs — they change every import.
+ */
+function fingerprint(it) {
+  const keys = collectMatchKeys(it);
+  if (keys.length) return keys[0];
+  return 'T|' + normalizeTitleKey(it && it.title) + '|' + priceKey(it) + '|' + supplierKeyShort(it);
+}
+
+function findIndexedItem(it, keyToIdx) {
+  const keys = collectMatchKeys(it);
+  if (!keys.length) {
+    const fp = fingerprint(it);
+    return keyToIdx.has(fp) ? keyToIdx.get(fp) : -1;
+  }
+  for (let i = 0; i < keys.length; i += 1) {
+    if (keyToIdx.has(keys[i])) return keyToIdx.get(keys[i]);
+  }
+  return -1;
+}
+
+function indexItemMatchKeys(it, idx, keyToIdx) {
+  const keys = collectMatchKeys(it);
+  if (!keys.length) {
+    keyToIdx.set(fingerprint(it), idx);
+    return;
+  }
+  keys.forEach((k) => {
+    if (!keyToIdx.has(k)) keyToIdx.set(k, idx);
+  });
 }
 
 /** Keep the better of two duplicate rows (prefer English title, http image, 1688 link). */
@@ -4051,10 +4137,17 @@ function mergeDuplicateItems(a, b) {
     keep = b;
     other = a;
   }
+  // Remember Chinese original so later re-imports of the ZH Excel still match.
+  const zhCand = [keep.titleZh, other.titleZh, aZh ? a.title : '', bZh ? b.title : '']
+    .map((x) => String(x || '').trim())
+    .find((x) => x && titleHasChinese(x));
+  if (zhCand) keep.titleZh = zhCand;
+
   if (!keep.link1688 && other.link1688) keep.link1688 = other.link1688;
   if ((!keep.src || keep.src.startsWith('blob:')) && other.src && !String(other.src).startsWith('blob:')) {
     keep.src = other.src;
   }
+  // Never replace an English title with Chinese on re-import.
   if (titleHasChinese(keep.title) && !titleHasChinese(other.title) && other.title) {
     keep.title = other.title;
   }
@@ -4067,6 +4160,7 @@ function mergeDuplicateItems(a, b) {
   }
   if (!keep.source_file && other.source_file) keep.source_file = other.source_file;
   if ((!keep.weightKg || keep.weightKg <= 0) && other.weightKg > 0) keep.weightKg = other.weightKg;
+  try { delete keep._matchEn; } catch (e) { keep._matchEn = undefined; }
   return keep;
 }
 
@@ -4103,8 +4197,8 @@ function dedupeAndAppend(newItems) {
     toast(cap.msg, 'err', 6000);
     return { added: 0, skipped: list.length, updated: 0, blocked: true };
   }
-  const byFp = new Map();
-  parsedItems.forEach((it, idx) => { byFp.set(fingerprint(it), idx); });
+  const byKey = new Map();
+  parsedItems.forEach((it, idx) => { indexItemMatchKeys(it, idx, byKey); });
   let added = 0;
   let skipped = 0;
   let updated = 0;
@@ -4115,23 +4209,26 @@ function dedupeAndAppend(newItems) {
       break;
     }
     const it = list[i];
-    const fp = fingerprint(it);
-    const existingIdx = byFp.get(fp);
-    if (existingIdx != null) {
+    // Preserve Chinese original on the incoming row for future re-imports.
+    if (titleHasChinese(it.title) && !it.titleZh) it.titleZh = String(it.title).trim();
+    const existingIdx = findIndexedItem(it, byKey);
+    if (existingIdx >= 0) {
       const before = parsedItems[existingIdx];
       const merged = mergeDuplicateItems(before, it);
       parsedItems[existingIdx] = merged;
-      const changed = merged !== before
-        || merged.title !== before.title
+      indexItemMatchKeys(merged, existingIdx, byKey);
+      const changed = merged.title !== before.title
         || merged.src !== before.src
         || merged.link1688 !== before.link1688
+        || merged.titleZh !== before.titleZh
         || supplierOfItem(merged) !== supplierOfItem(before);
       if (changed) updated += 1;
       else skipped += 1;
       continue;
     }
-    byFp.set(fp, parsedItems.length);
+    const idx = parsedItems.length;
     parsedItems.push(it);
+    indexItemMatchKeys(it, idx, byKey);
     added += 1;
   }
   if (cap.level === 'hard' || cap.level === 'soft') toast(cap.msg, 'warn', 5200);
@@ -4150,22 +4247,24 @@ function dedupeCatalogInPlace(opts) {
     return 0;
   }
   const before = parsedItems.length;
-  const byFp = new Map();
+  const byKey = new Map();
   const keep = [];
   parsedItems.forEach((it) => {
     if (!it) return;
-    const fp = fingerprint(it);
-    if (byFp.has(fp)) {
-      const idx = byFp.get(fp);
-      keep[idx] = mergeDuplicateItems(keep[idx], it);
+    if (titleHasChinese(it.title) && !it.titleZh) it.titleZh = String(it.title).trim();
+    const hit = findIndexedItem(it, byKey);
+    if (hit >= 0) {
+      keep[hit] = mergeDuplicateItems(keep[hit], it);
+      indexItemMatchKeys(keep[hit], hit, byKey);
       return;
     }
-    byFp.set(fp, keep.length);
+    const idx = keep.length;
     keep.push(it);
+    indexItemMatchKeys(it, idx, byKey);
   });
   const removed = before - keep.length;
   if (!removed) {
-    if (!opts.silent) toast('未发现重复（同图同价的中英标题会合并；若仍双胞胎，可能是不同图或不同价）', 'ok', 4200);
+    if (!opts.silent) toast('未发现重复（同图/同中文原标题+同价会合并；若仍双胞胎，可能是不同图或不同价）', 'ok', 4200);
     return 0;
   }
   if (!opts.silent && !confirm(`发现 ${removed} 款重复（含中英标题双胞胎），确认合并并保留 ${keep.length} 款？`)) {
@@ -5129,8 +5228,11 @@ async function autoTranslateItems(items) {
   try {
     await fetchTranslationBatch(need.map((i) => i.title));
     need.forEach((item) => {
-      const cached = translateCache.get(String(item.title || '').trim());
-      if (cached && cached !== item.title) {
+      const zh = String(item.title || '').trim();
+      const cached = translateCache.get(zh);
+      if (cached && cached !== zh) {
+        // Keep Chinese original so re-importing the same Excel matches this row.
+        if (!item.titleZh) item.titleZh = zh;
         item.title = cached;
         ok += 1;
       } else {
@@ -5506,7 +5608,7 @@ function boot() {
 
 
 function bindDomInputs() {
-$cpro('pasteArea').addEventListener('paste', function (e) {
+$cpro('pasteArea').addEventListener('paste', async function (e) {
   const text = e.clipboardData.getData('text/plain');
   if (!text) return;
   if (!text.includes('\t')) return toast('请粘贴从 Excel 复制的表格数据（含制表符）', 'warn');
@@ -5536,15 +5638,21 @@ $cpro('pasteArea').addEventListener('paste', function (e) {
 
   pushUndo('粘贴导入');
   const beforeLen = parsedItems.length;
-  const { added, skipped } = dedupeAndAppend(items);
+  await prepareItemsForDedupe(items);
+  const { added, skipped, updated } = dedupeAndAppend(items);
+  items.forEach((it) => { try { delete it._matchEn; } catch (e) {} });
   const fresh = parsedItems.slice(beforeLen);
   $cpro('pasteZone').style.display = 'none';
   $cpro('preview').style.display = 'block';
   $cpro('pasteArea').value = '';
   saveItems(true);
   renderCategories(); renderPages();
-  toast(`导入 ${added} 件${skipped ? `，跳过重复 ${skipped} 件` : ''}`, 'ok');
-  autoTranslateItems(fresh);
+  let pasteMsg = `导入 ${added} 件`;
+  if (updated) pasteMsg += `，合并已有 ${updated} 件`;
+  if (skipped) pasteMsg += `，跳过重复 ${skipped} 件`;
+  toast(pasteMsg, 'ok');
+  const needZh = parsedItems.filter((it) => it && titleHasChinese(it.title));
+  autoTranslateItems(needZh.length ? needZh : fresh);
   autoScanChineseTextImages(fresh);
 });
 $cpro('excelInput').addEventListener('change', async function (e) {
@@ -5595,22 +5703,32 @@ $cpro('excelInput').addEventListener('change', async function (e) {
 
   pushUndo('导入 Excel');
   const beforeLen = parsedItems.length;
+  loadingText.textContent = '正在对齐已有商品…';
+  subText.textContent = '中文标题预翻译，避免重导入变成新品';
+  loader.classList.add('show');
+  try {
+    await prepareItemsForDedupe(all);
+  } catch (e) {}
   const { added, skipped, updated } = dedupeAndAppend(all);
+  all.forEach((it) => { try { delete it._matchEn; } catch (err) {} });
+  parsedItems.forEach((it) => { try { delete it._matchEn; } catch (err) {} });
+  loader.classList.remove('show');
   const fresh = parsedItems.slice(beforeLen);
-  // Re-import of the same SKUs also updates supplier — include those for scan/translate skip is fine.
   $cpro('pasteZone').style.display = 'none';
   $cpro('preview').style.display = 'block';
   saveItems(true);
   renderCategories(); renderPages();
 
   let msg = `导入 ${added} 件`;
-  if (updated) msg += `，回填供应商 ${updated} 件`;
+  if (updated) msg += `，合并已有 ${updated} 件（中文重导入不会变成新品）`;
   if (skipped) msg += `，跳过重复 ${skipped} 件`;
   if (supplierNames.length) msg += ` · 供应商：${supplierNames.slice(0, 5).join('、')}${supplierNames.length > 5 ? '…' : ''}`;
   if (failed.length) msg += `；${failed.length} 个文件解析失败`;
   toast(msg, failed.length ? 'warn' : 'ok', 5000);
 
-  autoTranslateItems(fresh);
+  // Auto-translate any remaining Chinese titles to English.
+  const needZh = parsedItems.filter((it) => it && titleHasChinese(it.title));
+  autoTranslateItems(needZh.length ? needZh : fresh);
   autoScanChineseTextImages(fresh);
 });
 $cpro('jsonInput').addEventListener('change', async function (e) {
