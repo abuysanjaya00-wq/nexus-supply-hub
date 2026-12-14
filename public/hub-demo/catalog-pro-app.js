@@ -3986,9 +3986,31 @@ function normalizeTitleKey(title) {
     .slice(0, 80);
 }
 
+function titleHasChinese(title) {
+  return /[\u4e00-\u9fa5]/.test(String(title || ''));
+}
+
+/** Image+price key — ignores title language so 中文/英文双胞胎 can merge. */
+function mediaFingerprint(it) {
+  const price = String(num(it && it.rawPrice, 0));
+  const img = String((it && it.src) || '');
+  if (/^https?:\/\//i.test(img) || img.startsWith('//')) {
+    const u = img
+      .replace(/^\/\//, 'https://')
+      .split('?')[0]
+      .replace(/\/+$/, '')
+      .slice(0, 200);
+    if (u) return 'I|' + u + '|' + price;
+  }
+  if (/^data:image\//i.test(img) && img.length > 64) {
+    return 'D|' + img.length + '|' + img.slice(0, 56) + '|' + img.slice(-28) + '|' + price;
+  }
+  return '';
+}
+
 /**
- * Stable dedupe key. Prefer 1688 link / offer id.
- * Never use blob:/ephemeral object URLs — they change every import and create fake duplicates.
+ * Stable dedupe key. Prefer 1688 link / offer id, then image+price (no title).
+ * Never use blob: URLs — they change every import. Title is last resort only.
  */
 function fingerprint(it) {
   const link = String(it.link1688 || it.offer_id || it.product_id || it.item_id || '')
@@ -3997,18 +4019,55 @@ function fingerprint(it) {
     .replace(/[?#].*$/, '');
   if (link) return 'L|' + link.slice(0, 180);
 
+  const media = mediaFingerprint(it);
+  if (media) return media;
+
   const title = normalizeTitleKey(it.title);
   const price = String(num(it.rawPrice, 0));
   const sup = normalizeSupplierName(
     (it && (it.supplier || it.supplier_name || it.shop || '')) || '',
   );
-  const img = String(it.src || '');
-  if (/^https?:\/\//i.test(img) || (img.startsWith('//'))) {
-    const u = img.replace(/^\/\//, 'https://').split('?')[0].slice(0, 160);
-    return 'U|' + u + '|' + title.slice(0, 40);
-  }
-  // blob / data / no image: title + price + supplier
   return 'T|' + title + '|' + price + '|' + String(sup || '').slice(0, 40);
+}
+
+/** Keep the better of two duplicate rows (prefer English title, http image, 1688 link). */
+function mergeDuplicateItems(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  let keep = a;
+  let other = b;
+  const aZh = titleHasChinese(a.title);
+  const bZh = titleHasChinese(b.title);
+  if (aZh && !bZh) {
+    keep = b;
+    other = a;
+  } else if (!aZh && bZh) {
+    keep = a;
+    other = b;
+  } else if (!String(a.link1688 || '') && String(b.link1688 || '')) {
+    keep = b;
+    other = a;
+  } else if (!/^https?:\/\//i.test(String(a.src || '')) && /^https?:\/\//i.test(String(b.src || ''))) {
+    keep = b;
+    other = a;
+  }
+  if (!keep.link1688 && other.link1688) keep.link1688 = other.link1688;
+  if ((!keep.src || keep.src.startsWith('blob:')) && other.src && !String(other.src).startsWith('blob:')) {
+    keep.src = other.src;
+  }
+  if (titleHasChinese(keep.title) && !titleHasChinese(other.title) && other.title) {
+    keep.title = other.title;
+  }
+  const keepSup = supplierOfItem(keep);
+  const otherSup = supplierOfItem(other);
+  if (keepSup === '未标注供应链' && otherSup !== '未标注供应链') {
+    keep.supplier = other.supplier || other.supplier_name || other.shop || otherSup;
+    keep.supplier_name = keep.supplier;
+    keep.shop = keep.supplier;
+  }
+  if (!keep.source_file && other.source_file) keep.source_file = other.source_file;
+  if ((!keep.weightKg || keep.weightKg <= 0) && other.weightKg > 0) keep.weightKg = other.weightKg;
+  return keep;
 }
 
 function catalogCapacityCheck(extraCount) {
@@ -4059,26 +4118,14 @@ function dedupeAndAppend(newItems) {
     const fp = fingerprint(it);
     const existingIdx = byFp.get(fp);
     if (existingIdx != null) {
-      const cur = parsedItems[existingIdx];
-      let changed = false;
-      if (it.source_file && !cur.source_file) {
-        cur.source_file = it.source_file;
-        changed = true;
-      }
-      // Only fill blank supplier — never move an item to another supply chain on dedupe.
-      const newSup = supplierOfItem(it);
-      const curSup = supplierOfItem(cur);
-      if (newSup && newSup !== '未标注供应链' && curSup === '未标注供应链') {
-        cur.supplier = newSup;
-        cur.supplier_name = newSup;
-        cur.shop = newSup;
-        changed = true;
-      }
-      // Prefer lasting http(s) image over ephemeral blob when merging.
-      if (/^https?:\/\//i.test(String(it.src || '')) && !/^https?:\/\//i.test(String(cur.src || ''))) {
-        cur.src = it.src;
-        changed = true;
-      }
+      const before = parsedItems[existingIdx];
+      const merged = mergeDuplicateItems(before, it);
+      parsedItems[existingIdx] = merged;
+      const changed = merged !== before
+        || merged.title !== before.title
+        || merged.src !== before.src
+        || merged.link1688 !== before.link1688
+        || supplierOfItem(merged) !== supplierOfItem(before);
       if (changed) updated += 1;
       else skipped += 1;
       continue;
@@ -4091,25 +4138,42 @@ function dedupeAndAppend(newItems) {
   return { added, skipped, updated, blocked: false };
 }
 
-/** Remove duplicates already in the catalog (same link / title+price / stable image URL). */
-function dedupeCatalogInPlace() {
-  if (!parsedItems.length) return toast('没有商品可去重', 'warn');
+/**
+ * Collapse duplicates in place.
+ * @param {{ silent?: boolean }} opts silent=true skips confirm (used after translate).
+ * @returns {number} removed count
+ */
+function dedupeCatalogInPlace(opts) {
+  opts = opts || {};
+  if (!parsedItems.length) {
+    if (!opts.silent) toast('没有商品可去重', 'warn');
+    return 0;
+  }
   const before = parsedItems.length;
   const byFp = new Map();
   const keep = [];
   parsedItems.forEach((it) => {
     if (!it) return;
     const fp = fingerprint(it);
-    if (byFp.has(fp)) return;
-    byFp.set(fp, true);
+    if (byFp.has(fp)) {
+      const idx = byFp.get(fp);
+      keep[idx] = mergeDuplicateItems(keep[idx], it);
+      return;
+    }
+    byFp.set(fp, keep.length);
     keep.push(it);
   });
   const removed = before - keep.length;
-  if (!removed) return toast('未发现重复商品（若仍看到双胞胎，可能是标题/链接略有差异）', 'ok', 4200);
-  if (!confirm(`发现 ${removed} 款重复，确认删除并保留 ${keep.length} 款？`)) return;
-  pushUndo('去除重复商品');
+  if (!removed) {
+    if (!opts.silent) toast('未发现重复（同图同价的中英标题会合并；若仍双胞胎，可能是不同图或不同价）', 'ok', 4200);
+    return 0;
+  }
+  if (!opts.silent && !confirm(`发现 ${removed} 款重复（含中英标题双胞胎），确认合并并保留 ${keep.length} 款？`)) {
+    return 0;
+  }
+  if (!opts.silent) pushUndo('去除重复商品');
   parsedItems = keep;
-  // Indexes in shop plan are stale after splice-like removal — clear and let user re-plan.
+  // Indexes in shop plan are stale after removal — clear and let user re-plan.
   shopPlan = { version: 5, maxPerShop: SHOP_MAX_PRODUCTS, groupBy: shopPlan.groupBy || 'theme', builtAt: '', shops: [] };
   try { saveShopPlan(); } catch (e) {}
   logoScanResults = [];
@@ -4120,7 +4184,9 @@ function dedupeCatalogInPlace() {
   renderPages();
   try { renderSupplierDirectory(); } catch (e) {}
   try { renderShopPlanList(); } catch (e) {}
-  toast(`已去重：删除 ${removed} 款，剩余 ${keep.length} 款。请重新点店铺规划。`, 'ok', 5000);
+  if (!opts.silent) {
+    toast(`已去重：合并删除 ${removed} 款，剩余 ${keep.length} 款。请重新点店铺规划。`, 'ok', 5000);
+  }
   return removed;
 }
 
@@ -5082,10 +5148,16 @@ async function autoTranslateItems(items) {
   }
 
   saveItems(true);
+  // After ZH→EN, merge leftover Chinese/English twins that share the same image+price.
+  let merged = 0;
+  try { merged = dedupeCatalogInPlace({ silent: true }) || 0; } catch (e) { merged = 0; }
   renderPages();
 
-  if (fail > 0) toast(`翻译完成：成功 ${ok} 条，失败 ${fail} 条（标题保持原文）`, fail > ok ? 'warn' : 'ok', 5000);
-  else toast(`翻译完成：${ok} 条`, 'ok');
+  let msg = fail > 0
+    ? `翻译完成：成功 ${ok} 条，失败 ${fail} 条（标题保持原文）`
+    : `翻译完成：${ok} 条`;
+  if (merged > 0) msg += ` · 自动合并重复 ${merged} 款`;
+  toast(msg, fail > ok ? 'warn' : 'ok', 5000);
 }
 
 function manualTranslate() {
