@@ -98,7 +98,9 @@ const DEFAULT_PRICING_CONFIG = {
   retailMultiplier: 1.0,
   dropRate: 0.70, // 代发价 = 零售价 × 70%
   commissionPct: 0, // 取消团队佣金
-  fxAutoRefresh: true
+  fxAutoRefresh: true,
+  /** Per-supplier bulk weight (kg) — source of truth restored on every refresh. */
+  supplierWeights: {},
 };
 
 /** Which shipping channel is open in 参数设置. */
@@ -171,13 +173,34 @@ function getShippingChannel(key, cfg) {
   return c.shippingChannels[k];
 }
 
+/**
+ * Resolve channel for an item: supplier-specific override → fuzzy name match → `_default`.
+ * Fuzzy match prevents weight/shipping resets when supplier labels are lightly rewritten.
+ */
+function findShippingChannelKeyForSupplier(supplier, cfg) {
+  const c = ensureShippingChannels(cfg || APP_CFG);
+  const name = normalizeSupplierName(supplier || '');
+  if (!name || name === '未标注供应链') return '';
+  if (c.shippingChannels[name]) return name;
+  const short = shortSupplierLabel(name) || name;
+  const keys = Object.keys(c.shippingChannels || {});
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i];
+    if (!k || k === '_default') continue;
+    if (normalizeSupplierName(k) === name) return k;
+    if ((shortSupplierLabel(k) || k) === short) return k;
+  }
+  return '';
+}
+
 /** Resolve channel for an item: supplier-specific override → `_default`. */
 function resolveShippingChannel(item, cfg) {
   const c = ensureShippingChannels(cfg || APP_CFG);
   let supplier = '';
   try { supplier = item ? supplierOfItem(item) : ''; } catch (e) { supplier = ''; }
-  if (supplier && supplier !== '未标注供应链' && c.shippingChannels[supplier]) {
-    return { key: supplier, channel: c.shippingChannels[supplier] };
+  const key = findShippingChannelKeyForSupplier(supplier, c);
+  if (key && c.shippingChannels[key]) {
+    return { key, channel: c.shippingChannels[key] };
   }
   return { key: '_default', channel: c.shippingChannels._default };
 }
@@ -1532,7 +1555,13 @@ function bulkSetSupplierWeight(supplierKey, weightKg, opts) {
   // (ignore item.weightKg), so bulk weight would otherwise leave 运费/报价 unchanged.
   try {
     ensureShippingChannels(APP_CFG);
+    if (!APP_CFG.supplierWeights || typeof APP_CFG.supplierWeights !== 'object') {
+      APP_CFG.supplierWeights = {};
+    }
     const channelKey = key === '__unlabeled__' ? '_default' : key;
+    if (channelKey !== '_default') {
+      APP_CFG.supplierWeights[channelKey] = kg;
+    }
     if (!APP_CFG.shippingChannels[channelKey]) {
       const base = cloneShipChannel(APP_CFG.shippingChannels._default);
       base.label = channelKey === '_default'
@@ -1555,8 +1584,14 @@ function bulkSetSupplierWeight(supplierKey, weightKg, opts) {
       APP_CFG.forceShippingWeightKg = ch.weightMode === 'fixed' ? kg : 0;
     }
     ensureShippingChannels(APP_CFG);
-    saveCfg();
-  } catch (e) { /* ignore */ }
+    const cfgOk = saveCfg(false);
+    if (!cfgOk) {
+      // Still try the compact ship store alone.
+      saveShipChannels(false);
+    }
+  } catch (e) {
+    toast('重量通道写入失败，请重试', 'err', 4000);
+  }
 
   saveItems(true);
   renderPages();
@@ -2993,6 +3028,90 @@ function normalizeItemCategories() {
 const LS_ITEMS = 'b2b_catalog_items_v6';
 const LS_TREE  = 'b2b_category_tree_v6';
 const LS_CFG   = 'b2b_pricing_config_v6';
+/** Compact dedicated store for per-supplier shipping/weight — survives item quota pressure. */
+const LS_SHIP  = 'b2b_ship_channels_v1';
+
+function saveShipChannels(silent) {
+  try {
+    const payload = {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      shippingChannels: APP_CFG.shippingChannels || {},
+      supplierWeights: APP_CFG.supplierWeights || {},
+      defaultWeightKg: APP_CFG.defaultWeightKg,
+      forceShippingWeightKg: APP_CFG.forceShippingWeightKg,
+      shipCountry: APP_CFG.shipCountry,
+      shipMonth: APP_CFG.shipMonth,
+    };
+    localStorage.setItem(LS_SHIP, JSON.stringify(payload));
+    return true;
+  } catch (e) {
+    if (!silent) {
+      toast('供应链重量/物流设置保存失败（本地存储可能已满）。请导出存档或清理后再改重量。', 'err', 6500);
+    }
+    return false;
+  }
+}
+
+function loadShipChannelsIntoCfg() {
+  try {
+    const raw = localStorage.getItem(LS_SHIP);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object') return false;
+    if (data.shippingChannels && typeof data.shippingChannels === 'object') {
+      APP_CFG.shippingChannels = data.shippingChannels;
+    }
+    if (data.supplierWeights && typeof data.supplierWeights === 'object') {
+      APP_CFG.supplierWeights = data.supplierWeights;
+    } else if (!APP_CFG.supplierWeights) {
+      APP_CFG.supplierWeights = {};
+    }
+    if (num(data.defaultWeightKg, 0) > 0) APP_CFG.defaultWeightKg = num(data.defaultWeightKg);
+    if (data.forceShippingWeightKg != null) APP_CFG.forceShippingWeightKg = data.forceShippingWeightKg;
+    if (data.shipCountry) APP_CFG.shipCountry = data.shipCountry;
+    if (data.shipMonth) APP_CFG.shipMonth = data.shipMonth;
+    ensureShippingChannels(APP_CFG);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Restore SKU weights from saved per-supplier weight map / channels after refresh. */
+function reapplySupplierWeightsToItems() {
+  if (!APP_CFG.supplierWeights || typeof APP_CFG.supplierWeights !== 'object') {
+    APP_CFG.supplierWeights = {};
+  }
+  const map = APP_CFG.supplierWeights;
+  Object.keys(APP_CFG.shippingChannels || {}).forEach((k) => {
+    if (!k || k === '_default') return;
+    const ch = APP_CFG.shippingChannels[k];
+    if (!ch) return;
+    const kg = ch.weightMode === 'fixed'
+      ? num(ch.forceWeightKg, 0)
+      : num(ch.defaultWeightKg, num(ch.forceWeightKg, 0));
+    if (kg > 0 && !(num(map[k], 0) > 0)) map[k] = kg;
+  });
+  let n = 0;
+  parsedItems.forEach((it) => {
+    if (!it) return;
+    let s = '';
+    try { s = supplierOfItem(it); } catch (e) { s = ''; }
+    if (!s || s === '未标注供应链') return;
+    let kg = num(map[s], 0);
+    if (!(kg > 0)) {
+      const ck = findShippingChannelKeyForSupplier(s);
+      if (ck) kg = num(map[ck], 0);
+    }
+    if (!(kg > 0)) return;
+    if (Math.abs(num(it.weightKg, 0) - kg) > 1e-9) {
+      it.weightKg = kg;
+      n += 1;
+    }
+  });
+  return n;
+}
 
 function loadState() {
   // 类目树
@@ -3007,6 +3126,12 @@ function loadState() {
     const s = localStorage.getItem(LS_CFG);
     if (s) APP_CFG = deepMerge(JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)), JSON.parse(s));
   } catch (e) { APP_CFG = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG)); }
+  if (!APP_CFG.supplierWeights || typeof APP_CFG.supplierWeights !== 'object') {
+    APP_CFG.supplierWeights = {};
+  }
+
+  // Dedicated ship/weight store wins over (possibly truncated) pricing cfg.
+  const hadShipStore = loadShipChannelsIntoCfg();
 
   // Migrate / seed editable shipping channels (per supply-chain formulas).
   let cfgDirty = false;
@@ -3033,7 +3158,10 @@ function loadState() {
     cfgDirty = true;
   }
   if (cfgDirty) {
-    try { saveCfg(); } catch (e) {}
+    try { saveCfg(true); } catch (e) {}
+  } else if (!hadShipStore) {
+    // First run after upgrade: snapshot channels into dedicated key.
+    try { saveShipChannels(true); } catch (e) {}
   }
 
   // 汇率：优先用上次取到的（含手动），否则用内置基准值
@@ -3048,6 +3176,13 @@ function loadState() {
     try { enrichSupplierFromHubSupply(); } catch (e) {}
     try { scrubJunkImportLabels(parsedItems); } catch (e) {}
     try { backfillSupplierFromSourceFile(parsedItems); } catch (e) {}
+    // Re-apply supplier bulk weights so refresh never drops them.
+    try {
+      const fixed = reapplySupplierWeightsToItems();
+      if (fixed > 0) {
+        try { saveItems(true, { allowChinese: true }); } catch (e2) {}
+      }
+    } catch (e) {}
   } catch (e) { parsedItems = []; }
 }
 
@@ -3097,7 +3232,20 @@ function saveItems(silent, opts) {
   }
 }
 function saveTree() { try { localStorage.setItem(LS_TREE, JSON.stringify(categoryTree)); } catch (e) { toast('类目保存失败','err'); } }
-function saveCfg()  { try { localStorage.setItem(LS_CFG, JSON.stringify(APP_CFG)); } catch (e) {} }
+function saveCfg(silent) {
+  let ok = true;
+  try {
+    localStorage.setItem(LS_CFG, JSON.stringify(APP_CFG));
+  } catch (e) {
+    ok = false;
+    if (!silent) toast('参数保存失败（本地存储可能已满）', 'err', 5000);
+  }
+  // Always mirror shipping/weight into the compact dedicated key.
+  if (!saveShipChannels(silent) && ok && !silent) {
+    /* saveShipChannels already toasted */
+  }
+  return ok;
+}
 
 /* ---------- 撤销栈 ---------- */
 function pushUndo(label) {
@@ -4189,7 +4337,10 @@ function mergeDuplicateItems(a, b) {
     keep.shop = keep.supplier;
   }
   if (!keep.source_file && other.source_file) keep.source_file = other.source_file;
-  if ((!keep.weightKg || keep.weightKg <= 0) && other.weightKg > 0) keep.weightKg = other.weightKg;
+  // Keep the larger known weight so re-import / refresh never drops supplier bulk weights.
+  const wKeep = num(keep.weightKg, 0);
+  const wOther = num(other.weightKg, 0);
+  if (wOther > wKeep) keep.weightKg = wOther;
   try { delete keep._matchEn; } catch (e) { keep._matchEn = undefined; }
   return keep;
 }
@@ -4719,10 +4870,14 @@ function renderPages() {
     if (currentSupplier === 'all') {
       const { rows, unlabeled } = collectSupplierStats();
       const defaultKg = num(APP_CFG.defaultWeightKg, 0.1) || 0.1;
+      const weightMap = APP_CFG.supplierWeights || {};
       let rowsHtml = rows.map((r, i) => {
         const id = `bulkW_${i}`;
         const sample = parsedItems.find((it) => supplierOfItem(it) === r.name);
-        const w = sample && num(sample.weightKg, 0) > 0 ? num(sample.weightKg) : defaultKg;
+        const mapped = num(weightMap[r.name], 0);
+        const w = mapped > 0
+          ? mapped
+          : (sample && num(sample.weightKg, 0) > 0 ? num(sample.weightKg) : defaultKg);
         return `<div class="supplier-bulk-weight-line">
           <span class="supplier-bulk-weight-name" title="${esc(r.name)}">${esc(shortSupplierLabel(r.name))}<small>${r.count} 款</small></span>
           <input id="${id}" type="number" min="0.01" step="0.01" value="${w}">
@@ -4752,9 +4907,12 @@ function renderPages() {
         <p class="supplier-bulk-weight-hint">会写入该供应链全部 SKU 重量，并把物流通道切到「按单品重量」，运费与 Dropship 会一起重算。</p>
       </div>`;
     } else if (currentSupplier) {
-      const sampleW = filtered[0] && num(filtered[0].item.weightKg, 0) > 0
-        ? num(filtered[0].item.weightKg)
-        : 0.1;
+      const mappedW = num((APP_CFG.supplierWeights || {})[currentSupplier], 0);
+      const sampleW = mappedW > 0
+        ? mappedW
+        : (filtered[0] && num(filtered[0].item.weightKg, 0) > 0
+          ? num(filtered[0].item.weightKg)
+          : 0.1);
       html += `<div class="supplier-bulk-weight">
         <div class="supplier-bulk-weight-title">统一修改本供应链全部商品重量</div>
         <div class="supplier-bulk-weight-row">
@@ -5965,12 +6123,11 @@ $cpro('jsonInput').addEventListener('change', async function (e) {
     opts = opts || {};
     if (!Array.isArray(rows) || !rows.length) return { added: 0, skipped: 0, total: parsedItems.length };
 
-    // Ensure persistence layer is loaded even if Catalog Pro UI is not open.
+    // Load once when Catalog Pro is not mounted. Never reload while booted —
+    // that was wiping in-memory supplier weight edits on hub sync / remount.
     if (!booted) {
       try { loadState(); } catch (e) { /* ignore */ }
       ensureUncategorized();
-    } else {
-      try { loadState(); } catch (e) { /* ignore */ }
     }
 
     pushUndo("从产品总库同步");
