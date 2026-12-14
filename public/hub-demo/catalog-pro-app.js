@@ -3012,13 +3012,31 @@ function ensureUncategorized() {
   else if (!categoryTree['未分类'].includes('未分类')) categoryTree['未分类'].push('未分类');
 }
 function normalizeItemCategories() {
-  parsedItems.forEach(it => {
-    if (!it.categoryL1 || !categoryTree[it.categoryL1]) { it.categoryL1 = '未分类'; it.categoryL2 = '未分类'; }
-    else if (!(categoryTree[it.categoryL1]||[]).includes(it.categoryL2)) {
-      it.categoryL2 = (categoryTree[it.categoryL1]||[])[0] || '未分类';
+  let treeChanged = false;
+  parsedItems.forEach((it) => {
+    if (!it) return;
+    const l1 = String(it.categoryL1 || '').trim();
+    const l2 = String(it.categoryL2 || '').trim() || '默认';
+    if (!l1) {
+      it.categoryL1 = '未分类';
+      it.categoryL2 = '未分类';
+      return;
     }
+    // Keep import/auto categories across refresh — extend the tree instead of wiping to 未分类.
+    if (!categoryTree[l1]) {
+      categoryTree[l1] = [l2];
+      treeChanged = true;
+    } else if (!categoryTree[l1].includes(l2)) {
+      categoryTree[l1].push(l2);
+      treeChanged = true;
+    }
+    it.categoryL1 = l1;
+    it.categoryL2 = l2;
   });
   ensureUncategorized();
+  if (treeChanged) {
+    try { saveTree(); } catch (e) {}
+  }
 }
 
 /* ============================================================
@@ -3176,6 +3194,12 @@ function loadState() {
     try { enrichSupplierFromHubSupply(); } catch (e) {}
     try { scrubJunkImportLabels(parsedItems); } catch (e) {}
     try { backfillSupplierFromSourceFile(parsedItems); } catch (e) {}
+    try {
+      const bad = scrubBadTranslationTitles();
+      if (bad > 0) {
+        try { saveItems(true, { allowChinese: true }); } catch (e2) {}
+      }
+    } catch (e) {}
     // Re-apply supplier bulk weights so refresh never drops them.
     try {
       const fixed = reapplySupplierWeightsToItems();
@@ -4198,13 +4222,9 @@ function collectMatchKeys(it) {
     .replace(/[?#].*$/, '');
   if (link) keys.push('L|' + link.slice(0, 180));
 
+  // Image+price only — never image-alone (shared CDN thumbs caused false skips).
   const media = mediaFingerprint(it);
-  if (media) {
-    keys.push(media);
-    // Same image URL regardless of minor price float noise
-    const imgOnly = media.replace(/\|[^|]*$/, '');
-    if (imgOnly && imgOnly !== media) keys.push(imgOnly);
-  }
+  if (media) keys.push(media);
 
   const zhStored = String(it.titleZh || '').trim();
   if (zhStored) {
@@ -4255,8 +4275,8 @@ async function prepareItemsForDedupe(items) {
   } catch (e) {}
   need.forEach((it) => {
     const zh = String(it.title || '').trim();
-    const en = translateCache.get(zh);
-    if (en && en !== zh) it._matchEn = en;
+    const en = acceptTranslation(zh, translateCache.get(zh));
+    if (en) it._matchEn = en;
   });
   return list;
 }
@@ -5311,6 +5331,8 @@ function deleteItem(e, idx) {
 
 const translateCache = new Map();
 const TRANSLATE_SEP = '\n⟦T⟧\n';
+/** When free translation quota is gone, stop calling MyMemory and use local fallbacks. */
+let translateQuotaExhausted = false;
 
 function capitalizeTranslated(t) {
   const s = String(t || '').trim();
@@ -5318,10 +5340,39 @@ function capitalizeTranslated(t) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** Reject API quota / error strings so they never become product or shop titles. */
+function isBadTranslation(text) {
+  const s = String(text || '').trim();
+  if (!s) return true;
+  if (/MYMEMORY\s*WARNING/i.test(s)) return true;
+  if (/USED ALL AVAILABLE FREE TRANSLATIONS/i.test(s)) return true;
+  if (/mymemory\.translated\.net/i.test(s)) return true;
+  if (/QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR|PLEASE SELECT TWO/i.test(s)) return true;
+  if (/\b(QUOTA|RATE[\s_-]?LIMIT|TOO MANY REQUESTS|HTTP\s*429)\b/i.test(s) && /TRANSLAT/i.test(s)) return true;
+  if (/^ERROR\b/i.test(s) && s.length < 120) return true;
+  if (/^WARNING\b/i.test(s) && s.length < 200) return true;
+  return false;
+}
+
+function acceptTranslation(src, raw) {
+  const r = capitalizeTranslated(raw);
+  if (!r || r === String(src || '').trim()) return null;
+  if (titleHasChinese(r)) return null;
+  if (isBadTranslation(r)) return null;
+  return r;
+}
+
 async function fetchTranslation(text) {
   const key = String(text || '').trim();
   if (!key) return null;
-  if (translateCache.has(key)) return translateCache.get(key);
+  if (translateCache.has(key)) {
+    const cached = translateCache.get(key);
+    if (isBadTranslation(cached)) {
+      translateCache.delete(key);
+    } else {
+      return cached;
+    }
+  }
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -5334,7 +5385,7 @@ async function fetchTranslation(text) {
     if (res.ok) {
       const d = await res.json();
       if (d && d[0] && d[0].length) {
-        const t = capitalizeTranslated(d[0].map((x) => x[0]).join(''));
+        const t = acceptTranslation(key, d[0].map((x) => x[0]).join(''));
         if (t) {
           translateCache.set(key, t);
           return t;
@@ -5345,13 +5396,24 @@ async function fetchTranslation(text) {
     clearTimeout(timer);
   }
 
+  if (translateQuotaExhausted) return null;
+
   try {
     const res2 = await fetch(
       `https://api.mymemory.translated.net/get?q=${encodeURIComponent(key.slice(0, 450))}&langpair=zh-CN|en`,
     );
+    if (res2.status === 429) {
+      translateQuotaExhausted = true;
+      return null;
+    }
     const d2 = await res2.json();
-    if (d2 && d2.responseData && d2.responseData.translatedText) {
-      const r = capitalizeTranslated(d2.responseData.translatedText);
+    const raw = d2 && d2.responseData && d2.responseData.translatedText;
+    if (isBadTranslation(raw)) {
+      translateQuotaExhausted = true;
+      return null;
+    }
+    const r = acceptTranslation(key, raw);
+    if (r) {
       translateCache.set(key, r);
       return r;
     }
@@ -5367,7 +5429,8 @@ async function fetchTranslationBatch(texts) {
   texts.forEach((t) => {
     const key = String(t || '').trim();
     if (!key || seen.has(key)) return;
-    if (translateCache.has(key)) return;
+    if (translateCache.has(key) && !isBadTranslation(translateCache.get(key))) return;
+    if (translateCache.has(key) && isBadTranslation(translateCache.get(key))) translateCache.delete(key);
     seen.add(key);
     unique.push(key);
   });
@@ -5378,34 +5441,49 @@ async function fetchTranslationBatch(texts) {
   for (let i = 0; i < unique.length; i += BATCH) chunks.push(unique.slice(i, i + BATCH));
 
   let finished = 0;
-  await mapPool(chunks, 8, async (chunk) => {
-    // Prefer one network call per chunk when titles are short enough.
+  // Lower fan-out to reduce 429s; stop MyMemory once quota is exhausted.
+  await mapPool(chunks, 3, async (chunk) => {
+    if (translateQuotaExhausted) {
+      finished += chunk.length;
+      return;
+    }
     const joined = chunk.join(TRANSLATE_SEP);
     if (joined.length <= 2200) {
       const packed = await fetchTranslation(joined);
-      if (packed && packed.includes('⟦T⟧')) {
+      if (packed && packed.includes('⟦T⟧') && !isBadTranslation(packed)) {
         const parts = packed.split(/\s*⟦T⟧\s*/);
         if (parts.length === chunk.length) {
-          chunk.forEach((src, i) => translateCache.set(src, capitalizeTranslated(parts[i]) || src));
+          let allOk = true;
+          chunk.forEach((src, i) => {
+            const accepted = acceptTranslation(src, parts[i]);
+            if (accepted) translateCache.set(src, accepted);
+            else allOk = false;
+          });
           finished += chunk.length;
           showBgJob('translate', {
-            title: '后台翻译标题',
+            title: '标题英文化',
             detail: `${finished} / ${unique.length}`,
             pct: Math.round((finished / Math.max(1, unique.length)) * 100),
           });
-          return;
+          if (allOk) return;
         }
       }
     }
-    // Fallback: translate each title in the chunk with higher fan-out.
-    await mapPool(chunk, 6, async (src) => {
-      if (translateCache.has(src)) return;
+    await mapPool(chunk, 3, async (src) => {
+      if (translateQuotaExhausted) {
+        finished += 1;
+        return;
+      }
+      if (translateCache.has(src) && !isBadTranslation(translateCache.get(src))) {
+        finished += 1;
+        return;
+      }
       const t = await fetchTranslation(src);
       if (t) translateCache.set(src, t);
       finished += 1;
       if (finished % 8 === 0 || finished >= unique.length) {
         showBgJob('translate', {
-          title: '后台翻译标题',
+          title: '标题英文化',
           detail: `${Math.min(finished, unique.length)} / ${unique.length}`,
           pct: Math.round((Math.min(finished, unique.length) / Math.max(1, unique.length)) * 100),
         });
@@ -5438,11 +5516,12 @@ function englishFallbackTitle(it, idx) {
 function forceEnglishTitle(item, idx) {
   if (!item) return false;
   const cur = String(item.title || '').trim();
-  if (!titleHasChinese(cur)) return false;
-  if (!item.titleZh) item.titleZh = cur;
-  const stripped = stripChineseFromTitle(cur);
+  const bad = isBadTranslation(cur);
+  if (!titleHasChinese(cur) && !bad) return false;
+  if (titleHasChinese(cur) && !item.titleZh) item.titleZh = cur;
+  const stripped = bad ? '' : stripChineseFromTitle(cur);
   let next = stripped.length >= 8 ? stripped : englishFallbackTitle(item, idx);
-  if (titleHasChinese(next) || !next) next = englishFallbackTitle(item, idx);
+  if (titleHasChinese(next) || !next || isBadTranslation(next)) next = englishFallbackTitle(item, idx);
   item.title = next;
   return true;
 }
@@ -5450,6 +5529,7 @@ function forceEnglishTitle(item, idx) {
 function displayProductTitle(it) {
   const t = String((it && it.title) || '').trim();
   if (!t) return 'Untitled';
+  if (isBadTranslation(t)) return 'Untitled item';
   if (!titleHasChinese(t)) return t;
   const stripped = stripChineseFromTitle(t);
   return stripped.length >= 4 ? stripped : 'Translating…';
@@ -5484,32 +5564,32 @@ async function autoTranslateItems(items, opts) {
   let forced = 0;
   try {
     await fetchTranslationBatch(need.map((i) => i.title));
-    need.forEach((item, idx) => {
+    need.forEach((item) => {
       const zh = String(item.title || '').trim();
-      const cached = translateCache.get(zh);
-      if (cached && cached !== zh && !titleHasChinese(cached)) {
+      const cached = acceptTranslation(zh, translateCache.get(zh));
+      if (cached) {
         if (!item.titleZh) item.titleZh = zh;
         item.title = cached;
         ok += 1;
       }
     });
-    // Retry once for leftovers.
+    // Retry once only if quota is not exhausted.
     const again = need.filter((i) => titleHasChinese(i.title));
-    if (again.length) {
+    if (again.length && !translateQuotaExhausted) {
       try { await fetchTranslationBatch(again.map((i) => i.title)); } catch (e) {}
       again.forEach((item) => {
         const zh = String(item.title || '').trim();
-        const cached = translateCache.get(zh);
-        if (cached && cached !== zh && !titleHasChinese(cached)) {
+        const cached = acceptTranslation(zh, translateCache.get(zh));
+        if (cached) {
           if (!item.titleZh) item.titleZh = zh;
           item.title = cached;
           ok += 1;
         }
       });
     }
-    // Absolute policy: anything still Chinese becomes English fallback (never keep 中文名).
+    // Absolute policy: Chinese OR API-warning titles → local English fallback.
     need.forEach((item, idx) => {
-      if (titleHasChinese(item.title)) {
+      if (titleHasChinese(item.title) || isBadTranslation(item.title)) {
         forceEnglishTitle(item, idx);
         forced += 1;
       }
@@ -5528,14 +5608,29 @@ async function autoTranslateItems(items, opts) {
   let merged = 0;
   try { merged = (await dedupeCatalogInPlace({ silent: true })) || 0; } catch (e) { merged = 0; }
   renderPages();
+  try { renderSupplierDirectory(); } catch (e) {}
 
   if (!opts.silent) {
     let msg = `已英文化 ${ok + forced} 条标题`;
     if (forced) msg += `（其中 ${forced} 条用备用英文名）`;
+    if (translateQuotaExhausted) msg += ' · 翻译额度已用尽，剩余用了本地备用名';
     if (merged > 0) msg += ` · 合并重复 ${merged} 款`;
-    toast(msg, 'ok', 5000);
+    toast(msg, forced || translateQuotaExhausted ? 'warn' : 'ok', 5600);
   }
   return { ok, forced, merged };
+}
+
+/** Scrub titles that already stored API quota warnings from earlier buggy runs. */
+function scrubBadTranslationTitles() {
+  let n = 0;
+  parsedItems.forEach((it, idx) => {
+    if (!it) return;
+    if (isBadTranslation(it.title)) {
+      forceEnglishTitle(it, idx);
+      n += 1;
+    }
+  });
+  return n;
 }
 
 /** Ensure every catalog title is English; used on boot / after import. */
@@ -5942,6 +6037,9 @@ $cpro('pasteArea').addEventListener('paste', async function (e) {
   if (skipped) pasteMsg += `，跳过重复 ${skipped} 件`;
   toast(pasteMsg, 'ok');
   await enforceEnglishOnlyTitles({ silent: false });
+  try { normalizeItemCategories(); } catch (e) {}
+  try { renderSupplierDirectory(); } catch (e) {}
+  try { renderCategories(); renderPages(); } catch (e) {}
   autoScanChineseTextImages(fresh);
 });
 $cpro('excelInput').addEventListener('change', async function (e) {
@@ -6017,6 +6115,9 @@ $cpro('excelInput').addEventListener('change', async function (e) {
 
   // Product titles must be English — never leave Chinese names in the catalog.
   await enforceEnglishOnlyTitles({ silent: false });
+  try { normalizeItemCategories(); } catch (e) {}
+  try { renderSupplierDirectory(); } catch (e) {}
+  try { renderCategories(); renderPages(); } catch (e) {}
   autoScanChineseTextImages(fresh);
 });
 $cpro('jsonInput').addEventListener('change', async function (e) {
