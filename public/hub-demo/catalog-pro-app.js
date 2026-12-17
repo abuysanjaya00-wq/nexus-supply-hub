@@ -100,11 +100,11 @@ const DEFAULT_PRICING_CONFIG = {
   commissionPct: 0, // 取消团队佣金
   fxAutoRefresh: true,
   /**
-   * simple_jewelry: 代发¥ = 拿货价×3 + 运费80 + 利润100，再按汇率换成 $
+   * simple_jewelry: 代发¥ = 拿货价 + 运费80 + 利润100（每单固定利润），再按汇率换成 $
    * legacy: 旧版「总成本×倍数 → 零售，$数字」复杂公式
    */
   pricingMode: 'simple_jewelry',
-  jewelryCostMultiplier: 3,
+  jewelryCostMultiplier: 1,
   jewelryFlatShipRmb: 80,
   jewelryProfitRmb: 100,
   /** Per-supplier bulk weight (kg) — source of truth restored on every refresh. */
@@ -344,7 +344,7 @@ function calcPricing(item, cfg) {
   const store = calcStorageFee(item, wh);
   const orderFee = calcOrderHandlingFee(wh);
 
-  const costMult = num(c.jewelryCostMultiplier, 3) || 3;
+  const costMult = num(c.jewelryCostMultiplier, 1) || 1;
   const flatShip = num(c.jewelryFlatShipRmb, 80);
   const flatProfit = num(c.jewelryProfitRmb, 100);
 
@@ -361,7 +361,7 @@ function calcPricing(item, cfg) {
   let shippingBreakdown = ship.breakdown;
 
   if (rawPrice > 0 && useSimple) {
-    // 代发¥ = 拿货价×3 + 运费80 + 利润100；再 ÷ 汇率 → Dropship $
+    // 代发¥ = 拿货价 + 运费80 + 利润100（每单固定利润）；再 ÷ 汇率 → Dropship $
     dropRmb = r2(rawPrice * costMult + flatShip + flatProfit);
     drop = r2(dropRmb / rate);
     // Etsy 零售按代发 / 折扣反推，方便店主标价（默认代发约为零售的 70%）
@@ -3223,14 +3223,14 @@ function loadState() {
     APP_CFG.dropRate = 0.7;
     cfgDirty = true;
   }
-  // Migrate: jewelry flat formula — 成本×3 + 运费80 + 利润100.
+  // Migrate: jewelry flat formula — 拿货 + 运费80 + 利润100（固定每单利润）.
   if (APP_CFG.pricingMode !== 'legacy') {
     if (APP_CFG.pricingMode !== 'simple_jewelry'
-      || num(APP_CFG.jewelryCostMultiplier, 0) !== 3
+      || num(APP_CFG.jewelryCostMultiplier, 0) !== 1
       || num(APP_CFG.jewelryFlatShipRmb, -1) !== 80
       || num(APP_CFG.jewelryProfitRmb, -1) !== 100) {
       APP_CFG.pricingMode = 'simple_jewelry';
-      APP_CFG.jewelryCostMultiplier = 3;
+      APP_CFG.jewelryCostMultiplier = 1;
       APP_CFG.jewelryFlatShipRmb = 80;
       APP_CFG.jewelryProfitRmb = 100;
       cfgDirty = true;
@@ -3628,7 +3628,7 @@ function renderConfigPanel() {
   });
   const demo = demoRows[3].d; // ¥30 sample
   const simpleOn = (c.pricingMode || 'simple_jewelry') !== 'legacy';
-  const jMult = num(c.jewelryCostMultiplier, 3);
+  const jMult = num(c.jewelryCostMultiplier, 1);
   const jShip = num(c.jewelryFlatShipRmb, 80);
   const jProfit = num(c.jewelryProfitRmb, 100);
   const rateNow = num(c.exchangeRate, 6.69) || 6.69;
@@ -3785,9 +3785,9 @@ function renderConfigPanel() {
   <div class="config-section">
     <h4>💰 定价策略（饰品简化）</h4>
     <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 10px;font-size:11.5px;line-height:1.6;color:#1e40af;margin-bottom:8px;">
-      <b>一件代发价（¥）</b> = 拿货价 × ${jMult} + 运费 ¥${jShip} + 利润 ¥${jProfit}<br>
-      再按汇率 ÷ ${rateNow.toFixed(4)} 换成 Dropship $<br>
-      Etsy 零售按代发 ÷ ${Math.round(num(c.dropRate,0.70)*100)}% 反推展示（不计复杂仓储/档位运费）。
+      <b>一件代发价（¥）</b> = 拿货价 + 运费 ¥${jShip} + 利润 ¥${jProfit}<br>
+      （每单固定利润 ¥${jProfit} · 运费固定 ¥${jShip}）再按汇率 ÷ ${rateNow.toFixed(4)} → Dropship $<br>
+      Etsy 零售按代发 ÷ ${Math.round(num(c.dropRate,0.70)*100)}% 反推展示。
     </div>
     <div class="config-item"><label>定价模式</label>
       <select onchange="APP_CFG.pricingMode=this.value;saveCfg();renderPages();renderConfigPanel()">
@@ -3796,16 +3796,12 @@ function renderConfigPanel() {
       </select></div>
     ${simpleOn ? `
     <div class="inline-2">
-      <div class="config-item"><label>成本倍数</label>
-        <input type="number" min="1" max="10" step="0.5" value="${jMult}"
-          onchange="APP_CFG.jewelryCostMultiplier=parseFloat(this.value)||3;saveCfg();renderPages();renderConfigPanel()"></div>
       <div class="config-item"><label>固定运费 ¥</label>
         <input type="number" min="0" step="1" value="${jShip}"
-          onchange="APP_CFG.jewelryFlatShipRmb=parseFloat(this.value)||0;saveCfg();renderPages();renderConfigPanel()"></div>
-    </div>
-    <div class="config-item"><label>固定利润 ¥</label>
-      <input type="number" min="0" step="1" value="${jProfit}"
-        onchange="APP_CFG.jewelryProfitRmb=parseFloat(this.value)||0;saveCfg();renderPages();renderConfigPanel()">
+          onchange="APP_CFG.jewelryFlatShipRmb=parseFloat(this.value)||0;APP_CFG.jewelryCostMultiplier=1;saveCfg();renderPages();renderConfigPanel()"></div>
+      <div class="config-item"><label>固定利润 ¥/单</label>
+        <input type="number" min="0" step="1" value="${jProfit}"
+          onchange="APP_CFG.jewelryProfitRmb=parseFloat(this.value)||0;APP_CFG.jewelryCostMultiplier=1;saveCfg();renderPages();renderConfigPanel()"></div>
     </div>
     <div class="config-item">
       <label>Etsy 零售反推（代发 ÷ 零售）<span class="val">${Math.round(num(c.dropRate,0.70)*100)}%</span></label>
@@ -3854,7 +3850,7 @@ function renderConfigPanel() {
           }).join('')}
         </tbody>
       </table>
-      <div style="margin-top:6px;color:#64748b;">例：拿货 ¥30 → ${jMult}×30 + ${jShip} + ${jProfit} = ¥${r2(30 * jMult + jShip + jProfit)} → Dropship $${demo.drop}</div>
+      <div style="margin-top:6px;color:#64748b;">例：拿货 ¥30 → 30 + ${jShip} + ${jProfit} = ¥${r2(30 * jMult + jShip + jProfit)} → Dropship $${demo.drop}（本单利润固定 ¥${jProfit}）</div>
     </div>
   </div>`;
 }
@@ -5202,7 +5198,7 @@ function renderModalPrice(item) {
   const attrHint = $cpro('attrHint');
   if (attrHint) {
     if (simple) {
-      attrHint.textContent = `饰品公式 · 拿货×${p.jewelryCostMultiplier} + 运费¥${p.jewelryFlatShipRmb} + 利润¥${p.jewelryProfitRmb} · 汇率 ${p.rate}`;
+      attrHint.textContent = `饰品公式 · 拿货 + 运费¥${p.jewelryFlatShipRmb} + 利润¥${p.jewelryProfitRmb} · 汇率 ${p.rate}`;
     } else {
       const parts = [`计重 ${p.weightKg}kg`, `通道 ${p.shippingChannelLabel || '默认'}`];
       if (p.storageBin) parts.push(`库位 ${p.storageBin.name}`);
@@ -5214,14 +5210,13 @@ function renderModalPrice(item) {
 
   const hasCustom = Object.keys(item.customPrices || {}).length > 0;
   const dropRmbShown = fmt(p.dropRmb || r2(p.drop * p.rate));
-  const formulaSub = `¥${fmt(p.rawPrice)} × ${p.jewelryCostMultiplier} + ¥${fmt(p.jewelryFlatShipRmb)} + ¥${fmt(p.jewelryProfitRmb)} = ¥${dropRmbShown} ÷ ${p.rate}`;
+  const formulaSub = `¥${fmt(p.rawPrice)} + ¥${fmt(p.jewelryFlatShipRmb)} + ¥${fmt(p.jewelryProfitRmb)} = ¥${dropRmbShown} ÷ ${p.rate}`;
 
   box.innerHTML = simple ? `
-    <div class="price-group-title">饰品代发公式</div>
+    <div class="price-group-title">饰品代发公式（每单固定利润）</div>
     <div class="modal-price-row"><span class="k">拿货价</span><span class="v">¥${fmt(p.rawPrice)}</span></div>
-    <div class="modal-price-row"><span class="k">成本 × ${p.jewelryCostMultiplier}</span><span class="v">¥${fmt(r2(p.rawPrice * p.jewelryCostMultiplier))}</span></div>
     <div class="modal-price-row"><span class="k">固定运费<span class="sub">${esc(shipSub)}</span></span><span class="v">¥${fmt(p.jewelryFlatShipRmb)}</span></div>
-    <div class="modal-price-row"><span class="k">固定利润</span><span class="v">¥${fmt(p.jewelryProfitRmb)}</span></div>
+    <div class="modal-price-row"><span class="k">固定利润（每单）</span><span class="v">¥${fmt(p.jewelryProfitRmb)}</span></div>
     <div class="modal-price-row" style="border-bottom:none;border-top:2px solid #e5e7eb;margin-top:2px;">
       <span class="k" style="font-weight:700;color:#111;">代发价（¥）</span>
       <span class="v" style="color:#111;">¥${dropRmbShown}</span>
