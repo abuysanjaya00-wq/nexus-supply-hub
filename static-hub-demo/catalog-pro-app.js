@@ -100,12 +100,12 @@ const DEFAULT_PRICING_CONFIG = {
   commissionPct: 0, // 取消团队佣金
   fxAutoRefresh: true,
   /**
-   * simple_jewelry: 代发¥ = 拿货价×3 + 运费50 + 利润100，再按汇率换成 $
+   * simple_jewelry: 代发¥ = 拿货价×3 + 运费80 + 利润100，再按汇率换成 $
    * legacy: 旧版「总成本×倍数 → 零售，$数字」复杂公式
    */
   pricingMode: 'simple_jewelry',
   jewelryCostMultiplier: 3,
-  jewelryFlatShipRmb: 50,
+  jewelryFlatShipRmb: 80,
   jewelryProfitRmb: 100,
   /** Per-supplier bulk weight (kg) — source of truth restored on every refresh. */
   supplierWeights: {},
@@ -345,7 +345,7 @@ function calcPricing(item, cfg) {
   const orderFee = calcOrderHandlingFee(wh);
 
   const costMult = num(c.jewelryCostMultiplier, 3) || 3;
-  const flatShip = num(c.jewelryFlatShipRmb, 50);
+  const flatShip = num(c.jewelryFlatShipRmb, 80);
   const flatProfit = num(c.jewelryProfitRmb, 100);
 
   let totalCostRmb = 0;
@@ -361,7 +361,7 @@ function calcPricing(item, cfg) {
   let shippingBreakdown = ship.breakdown;
 
   if (rawPrice > 0 && useSimple) {
-    // 代发¥ = 拿货价×3 + 运费50 + 利润100；再 ÷ 汇率 → Dropship $
+    // 代发¥ = 拿货价×3 + 运费80 + 利润100；再 ÷ 汇率 → Dropship $
     dropRmb = r2(rawPrice * costMult + flatShip + flatProfit);
     drop = r2(dropRmb / rate);
     // Etsy 零售按代发 / 折扣反推，方便店主标价（默认代发约为零售的 70%）
@@ -3223,15 +3223,15 @@ function loadState() {
     APP_CFG.dropRate = 0.7;
     cfgDirty = true;
   }
-  // Migrate: jewelry flat formula — 成本×3 + 运费50 + 利润100.
+  // Migrate: jewelry flat formula — 成本×3 + 运费80 + 利润100.
   if (APP_CFG.pricingMode !== 'legacy') {
     if (APP_CFG.pricingMode !== 'simple_jewelry'
       || num(APP_CFG.jewelryCostMultiplier, 0) !== 3
-      || num(APP_CFG.jewelryFlatShipRmb, -1) !== 50
+      || num(APP_CFG.jewelryFlatShipRmb, -1) !== 80
       || num(APP_CFG.jewelryProfitRmb, -1) !== 100) {
       APP_CFG.pricingMode = 'simple_jewelry';
       APP_CFG.jewelryCostMultiplier = 3;
-      APP_CFG.jewelryFlatShipRmb = 50;
+      APP_CFG.jewelryFlatShipRmb = 80;
       APP_CFG.jewelryProfitRmb = 100;
       cfgDirty = true;
     }
@@ -3629,7 +3629,7 @@ function renderConfigPanel() {
   const demo = demoRows[3].d; // ¥30 sample
   const simpleOn = (c.pricingMode || 'simple_jewelry') !== 'legacy';
   const jMult = num(c.jewelryCostMultiplier, 3);
-  const jShip = num(c.jewelryFlatShipRmb, 50);
+  const jShip = num(c.jewelryFlatShipRmb, 80);
   const jProfit = num(c.jewelryProfitRmb, 100);
   const rateNow = num(c.exchangeRate, 6.69) || 6.69;
 
