@@ -6,8 +6,8 @@
   const TARGET = 100;
 
   /**
-   * Slim sidebar: only 选品中心 / 产品总库 / Catalog Pro.
-   * Other routes stay in renderBody (URL still works); not deleted.
+   * Slim sidebar: only 选品中心 / Catalog Pro.
+   * 产品总库已移除；导入改在 Catalog Pro 完成。
    */
   const NAV = [
     {
@@ -16,10 +16,6 @@
         ["#/hub/market", "Etsy 全类目研究"],
         ["#/hub/market/etsy-1688", "1688 采购指令"],
       ],
-    },
-    {
-      label: "产品总库",
-      items: [["#/hub/product-list", "产品总库"]],
     },
     {
       label: "Catalog Pro",
@@ -906,15 +902,22 @@
 
   function route() {
     const hash = location.hash || "#/";
-    ui.route = hash.split("?")[0];
+    let path = hash.split("?")[0];
+    // 产品总库入口已删除：旧书签自动转到 Catalog Pro。
+    if (path === "#/hub/product-list") {
+      path = "#/hub/partner-catalog/pro";
+      if ((location.hash || "").split("?")[0] !== path) {
+        try { history.replaceState(null, "", path); } catch (e) { location.hash = path; }
+      }
+    }
+    ui.route = path;
     return ui.route;
   }
 
   function pageMeta(path) {
     const map = {
-      "#/hub": ["工作台", "1688 研究 → 产品总库 → 核实核算 → 多店铺唯一分配 → 素材包 → 客户目录 → 招商 → 报价 → 合作订单（人工审批）。"],
+      "#/hub": ["工作台", "1688 研究 → Catalog Pro 导入表格 → 核算与画册导出。"],
       "#/hub/market/etsy-1688": ["1688 采购指令", "按官方卖家类目树选择细分类目，生成精准短指令。系统不登录、不爬取 1688。"],
-      "#/hub/product-list": ["产品总库", "批量导入工作台：映射、预览、人工确认后入库。旧数据只追加不覆盖。"],
       "#/hub/market": ["Etsy 全类目研究", "浏览完整 Etsy 一级到末级类目分布，结论需人工确认。"],
       "#/hub/catalog-intake": ["目录入库", "粘贴或上传 CSV/TXT 目录。系统存档候选，并标出推荐、不推荐、待核实。"],
       "#/hub/products": ["产品核实", "正式产品库。核实后可批准进入合作目录。"],
@@ -1010,7 +1013,7 @@
             </button>
           </div>
           <h1 class="brand">JURESO</h1>
-          <p class="brand-note">选品 · 产品总库 · Catalog Pro<br />本机存储 · 不自动外发</p>
+          <p class="brand-note">选品 · Catalog Pro<br />本机存储 · 不自动外发</p>
           <nav class="nav" aria-label="JURESO 导航">${navHtml()}</nav>
           <div class="sidebar-foot">
             <button type="button" class="btn ghost" data-act="seed">载入示例数据</button>
@@ -1026,7 +1029,7 @@
               <button type="button" class="btn ghost menu-btn no-print" data-act="menu">菜单</button>
               <button type="button" class="btn ghost sidebar-expand-btn no-print" data-act="sidebar-collapse"
                 ${collapsed ? "" : "hidden"} title="展开左侧导航">☰ 展开导航</button>
-              <p class="eyebrow">选品中心 → 产品总库 → Catalog Pro 画册</p>
+              <p class="eyebrow">选品中心 → Catalog Pro 画册</p>
               <h2>${esc(title)}</h2>
               <p class="lede">${esc(lede)}</p>
             </div>
@@ -1045,18 +1048,17 @@
           <a class="btn" href="#/hub/market/etsy-1688">进入选品中心</a>
         </header>
         <section class="landing-hero">
-          <p class="kicker">选品中心 → 产品总库 → Catalog Pro</p>
+          <p class="kicker">选品中心 → Catalog Pro</p>
           <h1>JURESO</h1>
-          <p class="lede">JURESO 经营工作台：1688 选品指令、产品总库导入与 Catalog Pro 画册。数据存本机浏览器，不连接 Etsy，不自动外发。</p>
+          <p class="lede">JURESO 经营工作台：1688 选品指令与 Catalog Pro 画册。表格在 Catalog Pro 导入。数据存本机浏览器，不连接 Etsy，不自动外发。</p>
           <div class="hero-actions">
             <a class="btn" href="#/hub/market/etsy-1688">选品中心</a>
-            <a class="btn ghost" href="#/hub/product-list">产品总库</a>
             <a class="btn ghost" href="#/hub/partner-catalog/pro">Catalog Pro 画册</a>
           </div>
           <div class="journey-mini journey-mini-3">
             <article><span class="badge accent">1</span><strong>选品中心</strong><p>Etsy 类目与 1688 采购指令</p></article>
-            <article><span class="badge accent">2</span><strong>产品总库</strong><p>表格导入与产品主数据</p></article>
-            <article><span class="badge accent">3</span><strong>Catalog Pro</strong><p>合作画册生成与导出</p></article>
+            <article><span class="badge accent">2</span><strong>Catalog Pro 导入</strong><p>表格导入、核算与类目</p></article>
+            <article><span class="badge accent">3</span><strong>Catalog Pro 画册</strong><p>合作画册生成与导出</p></article>
           </div>
         </section>
       </div>`;
@@ -1064,7 +1066,7 @@
 
   function statsHtml() {
     return `<section class="stats">
-      <article class="stat"><span>产品总库</span><strong>${state.supply.length}</strong><em>本机主数据</em></article>
+      <article class="stat"><span>Catalog Pro</span><strong>画册</strong><em>导入与导出</em></article>
       <article class="stat"><span>正式产品</span><strong>${state.products.length}</strong><em>核实库（隐藏入口仍可用）</em></article>
       <article class="stat"><span>导入批次</span><strong>${(state.importBatches || []).length}</strong><em>仅本机</em></article>
       <article class="stat"><span>操作日志</span><strong>${state.audit.length}</strong><em>最近记录</em></article>
@@ -1075,8 +1077,7 @@
     const steps = [
       ["#/hub/market", "1", "选品中心 · 类目研究", "浏览完整 Etsy 卖家类目树"],
       ["#/hub/market/etsy-1688", "2", "选品中心 · 1688 指令", "生成短采购指令，站外人工选品"],
-      ["#/hub/product-list", "3", "产品总库", "批量导入、字段映射、类目细分"],
-      ["#/hub/partner-catalog/pro", "4", "Catalog Pro 画册", "导入表格、核算与导出画册"],
+      ["#/hub/partner-catalog/pro", "3", "Catalog Pro 画册", "导入表格、核算与导出画册"],
     ];
     const cards = steps
       .map(
@@ -1089,13 +1090,12 @@
       .map((row) => `<li><span class="badge accent">${esc(row.action)}</span> ${esc(row.detail)} <span class="meta">${esc(when(row.at))}</span></li>`)
       .join("");
     return `${statsHtml()}
-      <section class="panel"><h3>常用入口</h3><div class="cards cards-4">${cards}</div></section>
+      <section class="panel"><h3>常用入口</h3><div class="cards">${cards}</div></section>
       <div class="grid-2">
         <section class="panel"><h3>使用说明</h3>
           <ol>
             <li>在选品中心选择类目，复制 1688 短指令并站外人工采集。</li>
-            <li>到产品总库批量导入表格，确认后写入本机产品主数据。</li>
-            <li>用 Catalog Pro 生成合作画册并导出。</li>
+            <li>在 Catalog Pro 点「导入表格」，完成核算并导出画册。</li>
           </ol>
           <p class="muted">其他旧模块已从侧栏移除，路由仍保留，不删数据。</p>
         </section>
@@ -2135,7 +2135,7 @@
     switch (path) {
       case "#/hub": return viewHub();
       case "#/hub/market/etsy-1688": return viewEtsy1688();
-      case "#/hub/product-list": return viewProductList();
+      case "#/hub/product-list": return viewCatalogPro();
       case "#/hub/market": return viewMarket();
       case "#/hub/catalog-intake": return viewIntake();
       case "#/hub/products": return viewProducts();
