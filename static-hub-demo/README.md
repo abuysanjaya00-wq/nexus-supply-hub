@@ -2,7 +2,7 @@
 
 纯 HTML / CSS / JS，无需 Node、无需 Vercel。业务数据保存在当前浏览器的 `localStorage`。
 
-侧栏已精简为：**选品中心**、**产品总库**、**Catalog Pro 画册**。配色对齐 Catalog Pro 蓝色（`#1976d2`）。旧路由仍可访问；导航隐藏不等于功能删除。
+侧栏已精简为：**选品中心**、**Catalog Pro 画册**。产品总库已从界面移除；旧地址 `#/hub/product-list` 会跳到 Catalog Pro。配色对齐 Catalog Pro 蓝色（`#1976d2`）。
 
 Catalog Pro 在 Hub 内：`#/hub/partner-catalog/pro`。
 
@@ -24,15 +24,15 @@ python3 -m http.server 8765 --bind 127.0.0.1
 1. 打开首页，点「进入平台」。
 2. 需要示例时，左侧点「载入示例数据」。
 3. 「Etsy全类目·1688指令」可展开官方卖家类目树（约 3000+ 节点，含 1–6 级细分），搜索并复制采购短指令。
-4. 主流程：选品产品列表 → 目录入库 → 合作目录 / Catalog Pro → Facebook 广告图 → 合作问卷 → WhatsApp 客户。
-5. Catalog Pro 在「③ 合作目录」下，与 Hub 同页：粘贴 Excel、导入 xlsx、翻译标题、核算报价、导出画册与存档。
+4. 主流程：选品中心 → Catalog Pro（导入表格、核算、导出画册）。
+5. Catalog Pro 与 Hub 同页：导入 xlsx、翻译标题、核算报价、导出画册与存档。
 6. 「Etsy 多店铺规划」里，同一产品第二次分配给另一家店会被拒绝。
 7. 「产品图片素材中心」里，未授权素材不能标成可提供给合作卖家。
 
 ## 范围
 
 - 不登录、不连接 Etsy、不自动打开 1688、不自动外发消息。
-- 产品总库使用五步批量导入工作台（上传/粘贴 → 识别 → 映射 → 预览检查 → 人工确认入库）；只追加，不覆盖；重复链接跳过且不新建 Product_ID。
+- 产品总库模块已从界面删除。表格导入请在 Catalog Pro 完成。
 - 目录入库支持粘贴文本和 CSV/TXT；Catalog Pro 另有独立的画册 xlsx 导入。
 - 广告图是页面草稿，可打印或另存，不会上传到任何平台。
 - 类目数据来自 `data/etsy/seller-categories.v1.json`（官方卖家完整类目静态快照）。
